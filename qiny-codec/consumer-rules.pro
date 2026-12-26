@@ -1,0 +1,2 @@
+-keep class io.github.qiny.codec.NativeCodec { *; }
+-keep class io.github.qiny.codec.resample.NativeResampler { *; }

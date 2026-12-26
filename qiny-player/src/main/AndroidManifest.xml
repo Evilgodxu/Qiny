@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- HTTP Range 在线音频播放使用；纯本地应用可按需用 tools:node="remove" 移除 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 播放期间 CPU WakeLock（可通过 QinyPlayerConfig.handleWakeLock = false 关闭） -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+</manifest>

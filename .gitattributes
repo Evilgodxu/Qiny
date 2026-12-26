@@ -1,0 +1,16 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.png binary
+*.jpg binary
+*.webp binary
+*.flac binary
+*.pcm binary
+*.wav binary
+*.mp3 binary
+*.m4a binary
+*.opus binary
+*.ogg binary
+*.bin binary
+*.oracle binary
+*.jar binary
