@@ -1,81 +1,84 @@
 # Qiny (轻音)
 
-A reusable Android audio playback component combining self-developed lossless decoders (C++23, zero FDK dependency) with a lightweight pure-Kotlin playback engine.
+A reusable Android audio playback library: a lightweight pure-Kotlin playback engine with pluggable decoders, plus optional modules for self-developed native lossless decoding, media notifications, USB exclusive (isochronous) output, metadata tags, and loudness / ReplayGain / spectrogram analysis.
 
-[中文文档](README.md) · [Architecture](docs/ARCHITECTURE.md) · [Extraction & Verification Report](docs/DECOUPLING_AND_VERIFICATION.md)
+[中文文档](README.md) · [Architecture](docs/ARCHITECTURE.md) · [Changelog](CHANGELOG.md)
 
-## Why Qiny?
+## Modules (0.0.2)
 
-Qiny extracts and decouples the playback engine and self-developed lossless decoders from **EchoTide / YiChaoMusic** into an independent, business-agnostic library:
-
-- **Native lossless cores**: FLAC, ALAC, APE, linear PCM (8/16/24/32-bit, Float32/64, endian-aware), AIFF, AIFF-C (µ-law, A-law, IMA4 ADPCM).
-- **Demuxers (pure Kotlin)**: FLAC, WAV, AIFF, APE, MP4 (incl. fragmented MP4), Ogg, Matroska, MP3, ADTS AAC, AMR.
-- **Lossy via platform**: MP3, AAC, Opus, Vorbis and AMR use system `MediaCodec`, with automatic fallback policies (`NATIVE_FIRST` / `PLATFORM_FIRST`).
-- **Engine**: serialized command loop, immutable timeline (`OFF`/`ALL`/`ONE`), per-track linear gain gate (`OutputParametersLoader` for ReplayGain), encoder delay/padding trimming, fade in/out, gapless natural advance, queue editing and non-interrupting shuffle.
-- **Android ready**: float `AudioTrack` output, audio focus handling (pause/resume/duck), becoming-noisy auto-pause, CPU `WakeLock` (toggleable), file / `content://` / HTTP Range data sources.
-- **Targets**: `minSdk 26` (Android 8.0), ABIs `arm64-v8a` and `x86_64`. Ships `consumer-rules.pro` for R8 JNI safety.
-
-## Modules
-
-| Module | Packaging | Coordinate | Use case |
+| Module | Packaging | Coordinate | When to include |
 | --- | --- | --- | --- |
-| `qiny-core` | JVM JAR | `io.github.qiny:qiny-core:0.0.1` | Pure Kotlin engine, timeline, codec/sink SPIs |
-| `qiny-codec` | Android AAR (`libqiny_codec.so`) | `io.github.qiny:qiny-codec:0.0.1` | Standalone lossless decoding, demuxing, native resampling |
-| `qiny-player` | Android AAR | `io.github.qiny:qiny-player:0.0.1` | Drop-in `QinyPlayer` (transitively includes the two above) |
+| `qiny-core` | Pure JVM JAR | `io.github.qiny:qiny-core:0.0.2` | **Required base**: playback state machine, timeline, decoder plugin SPI (`AudioDecoderPlugin` / `DecoderRegistry`) |
+| `qiny-codec` | Android AAR (no `.so`) | `io.github.qiny:qiny-codec:0.0.2` | **Required with player**: 10 container demuxers, `ContainerTrackOpener` (explicit `decoderFactory` required), PCM utilities, pure-Kotlin PCM / AIFF-C decoders |
+| `qiny-player` | Android AAR (no `.so`) | `io.github.qiny:qiny-player:0.0.2` | **Required for playback**: `QinyPlayer`, AudioTrack output, focus / WakeLock / data sources, `PlatformDecoderFactory` (default: MediaCodec + pure-Kotlin PCM/AIFF-C), `QinyDecoders` |
+| `qiny-native` | **Optional** Android AAR (`libqiny_codec.so`, 4 ABIs) | `io.github.qiny:qiny-native:0.0.2` | Self-developed lossless decoders (FLAC/ALAC/APE/PCM/AIFF-C), resampler, offline `LosslessAudioDecoder`, `LosslessDecoderFactory` plugin |
+| `qiny-media` | **Optional** Android AAR | `io.github.qiny:qiny-media:0.0.2` | `MediaSession` + MediaStyle status-bar notification + media foreground service (`QinyMediaService` / `QinyMediaBridge`); no UI |
+| `qiny-usb` | **Optional** Android AAR (`libqiny_usb.so`, 4 ABIs) | `io.github.qiny:qiny-usb:0.0.2` | USB Audio exclusive isochronous output (UAC1/UAC2, bit-perfect verification, `UsbAudioOutput`); depends on `qiny-native` for resampling |
+| `qiny-analysis` | **Optional** pure JVM JAR | `io.github.qiny:qiny-analysis:0.0.2` | BS.1770 loudness / ReplayGain / spectrogram; pluggable `TrackOpener`, `SpectrumTransform`, `LoudnessAnalyzer` |
+| `qiny-tag` | **Optional** pure JVM JAR | `io.github.qiny:qiny-tag:0.0.2` | Metadata read/write (MP3/ID3v2, FLAC, MP4/M4A, Ogg, APEv2, WAV, AIFF) with pluggable `TagFormatRegistry` |
 
-> Version `0.0.1` is the first public release (repository: <https://github.com/Evilgodxu/Qiny>, tag `v0.0.1`). The Release page provides module JAR/AAR artifacts, `-sources.jar` files, a Maven-layout bundle `qiny-maven-0.0.1.zip`, and the sample APK `qiny-sample-0.0.1-debug.apk`. It is **not yet published to Maven Central** (which requires GPG signing and Sonatype Central Portal credentials); consume it by downloading the Release artifacts (or extracting `qiny-maven-0.0.1.zip` into a local Maven directory and adding it to `repositories`), using `mavenLocal()`, an `includeBuild` composite build, or a direct project dependency.
+> Version `0.0.2` is the current release (repository: <https://github.com/Evilgodxu/Qiny>, tag `v0.0.2`). Release assets include every module's JAR/AAR and `-sources.jar`, a Maven-layout bundle `qiny-maven-0.0.2.zip`, and the all-ABI sample APK `qiny-sample-0.0.2-release.apk`. Qiny is **not published to Maven Central yet**; use the Release assets, `mavenLocal()`, an `includeBuild` composite build, or project dependencies.
 >
-> Consumer toolchain requirement: Qiny is compiled with Kotlin `2.5.0` (metadata 2.5). Ensure your consumer build has KGP / Kotlin compiler 2.5+ on the build classpath (e.g. `id("org.jetbrains.kotlin.android") version "2.5.0" apply false` or `alias(libs.plugins.kotlin.jvm) version "2.5.0" apply false` in the root `build.gradle.kts`). AGP built-in Kotlin alone may default to an older compiler (e.g. 2.2.0) and reject 2.5 metadata.
+> Qiny is compiled with Kotlin `2.5.0` (metadata 2.5). Consumer builds need Kotlin compiler / KGP 2.5+ on the classpath.
 
 ## Quick start
 
 ```kotlin
-// build.gradle.kts
-implementation("io.github.qiny:qiny-player:0.0.1") // or unpack qiny-maven-0.0.1.zip into a local Maven repo / use mavenLocal() or composite build
+dependencies {
+    implementation("io.github.qiny:qiny-player:0.0.2")   // platform decoders by default, no native .so
+    implementation("io.github.qiny:qiny-native:0.0.2")   // optional: self-developed lossless plugin
+    implementation("io.github.qiny:qiny-media:0.0.2")    // optional: media notification + foreground service
+}
 ```
 
 ```kotlin
-val player = QinyPlayer(context, QinyPlayerConfig(handleAudioFocus = true))
+// Default: platform decoders only (MediaCodec + pure-Kotlin PCM/AIFF-C)
+val platformOnly = QinyPlayer(context, QinyPlayerConfig())
 
-player.setQueue(
-    listOf(
-        QinyMediaItem("1", "/path/to/song.flac", title = "Track 1"),
-        QinyMediaItem("2", "content://media/.../2", title = "Track 2"),
-        QinyMediaItem("3", "https://host/stream.m4a", title = "Stream"),
+// With the self-developed lossless plugin (qiny-native) + any third-party AudioDecoderPlugin
+val player = QinyPlayer(
+    context,
+    QinyPlayerConfig(
+        decoderPlugins = listOf(LosslessDecoderFactory, myThirdPartyPlugin),
+        includeBuiltInDecoders = true, // false = only decoderPlugins
     ),
-    startIndex = 0,
-    playWhenReady = true,
 )
 
-// Observe player.state (StateFlow<QinyPlayerState>) and player.audioInfo (StateFlow<QinyAudioInfo?>)
-player.seekTo(10_000_000L)
-player.pause()
-player.play()
-player.release() // synchronous and idempotent from any thread
+player.setQueue(listOf(QinyMediaItem("1", "/path/to/song.flac", title = "Track 1")), playWhenReady = true)
 ```
 
-Decode lossless files offline without an `AudioTrack`:
+Offline lossless decoding (requires `qiny-native`, package `io.github.qiny.nativecodec`):
 
 ```kotlin
-val decoded = io.github.qiny.codec.LosslessAudioDecoder.decodeAll(flacFileBytes)
-// decoded.pcm is interleaved little-endian PCM in decoded.encoding (trimmed to exact source frames)
+val decoded = io.github.qiny.nativecodec.LosslessAudioDecoder.decodeAll(flacFileBytes)
 ```
+
+Media notification (requires `qiny-media`): call `QinyMediaService.install(...)` in `Application.onCreate()` with a player provider, `QinyNotificationConfig(smallIcon = ..., contentIntent = ...)`, then `QinyMediaService.start(context, QinyMediaService.ACTION_PLAY)` when playback starts. The host still requests the `POST_NOTIFICATIONS` runtime permission on Android 13+.
+
+## ABI
+
+- Native modules (`qiny-native`, `qiny-usb`) build all four ABIs by default: `armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64`, and package them into the AAR.
+- Consumer apps choose what goes into the APK via their own `ndk.abiFilters` or `splits.abi`.
+- Composite/source builds can trim the library build with the Gradle property `qiny.abis=arm64-v8a,x86_64` (in the root `gradle.properties` or `-Pqiny.abis=...`).
 
 ## Permissions
 
-The player manifest merges `INTERNET` (for HTTP Range streaming) and `WAKE_LOCK`. For local-only apps you can strip them with `tools:node="remove"` (set `handleWakeLock = false` if removing `WAKE_LOCK`).
+- `qiny-player` merges `INTERNET` (HTTP Range streaming) and `WAKE_LOCK` (set `handleWakeLock = false` to opt out; remove with `tools:node="remove"` if desired).
+- `qiny-media` merges `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS` and declares the non-exported `QinyMediaService` (`foregroundServiceType="mediaPlayback"`).
 
 ## Build & test
 
 Requirements: JDK 21, Android SDK Platform 37.2, NDK `30.0.16248370`, CMake `4.4.5`.
 
 ```bash
-./gradlew testDebugUnitTest :qiny-core:test lintDebug
-./gradlew :qiny-codec:assembleRelease :qiny-player:assembleRelease :app:assembleDebug
-./gradlew :qiny-codec:connectedDebugAndroidTest :qiny-player:connectedDebugAndroidTest
+./gradlew :qiny-core:test :qiny-analysis:test :qiny-tag:test testDebugUnitTest
+./gradlew lintDebug
+./gradlew :qiny-codec:assembleRelease :qiny-native:assembleRelease :qiny-player:assembleRelease :qiny-usb:assembleRelease :qiny-media:assembleRelease :qiny-analysis:jar :qiny-tag:jar :app:assembleDebug
+./gradlew :app:assembleRelease   # sample "轻音 Qiny Demo", all 4 ABIs
+./gradlew :qiny-native:connectedDebugAndroidTest :qiny-player:connectedDebugAndroidTest
 ./gradlew publishToMavenLocal
 ```
 
 ## License
 
-Licensed under the **MIT License** (Copyright (c) 2026 Evilgodxu). Qiny is an independent release of code owned by its author: you may use, modify, distribute and sell it freely — including in closed-source commercial apps — provided the copyright notice and this permission notice are retained. Does **not** bundle Fraunhofer FDK AAC or any third-party lossy codec sources; third-party test data notices are listed in [NOTICE.md](NOTICE.md). See [LICENSE](LICENSE).
+Licensed under the **MIT License** (Copyright (c) 2026 Evilgodxu / 江寒). See [LICENSE](LICENSE). Qiny does **not** bundle Fraunhofer FDK AAC or any third-party lossy codec sources; third-party test data notices are listed in [NOTICE.md](NOTICE.md).

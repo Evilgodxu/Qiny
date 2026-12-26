@@ -19,15 +19,17 @@ import io.github.qiny.core.engine.EntryChangeReason
 import io.github.qiny.core.engine.OpenedTrackSnapshot
 import io.github.qiny.core.engine.PlayWhenReadyReason
 import io.github.qiny.core.engine.PlaybackCore
+import io.github.qiny.core.engine.ReroutableOutputSink
 import io.github.qiny.core.engine.QueueOperations
 import io.github.qiny.core.engine.TimelineEntry
 import io.github.qiny.core.engine.TimelineRepeatMode
 import io.github.qiny.core.engine.TransitionPlanner
 import io.github.qiny.core.util.ignoreFailure
-import io.github.qiny.player.codec.InProcessDecoderFactory
+import io.github.qiny.player.codec.QinyDecoders
 import io.github.qiny.player.output.AudioStreamSpec
 import io.github.qiny.player.output.AudioTrackPcmSink
 import io.github.qiny.player.output.PcmTrackSpec
+import io.github.qiny.player.output.ReroutableVolumePcmSink
 import io.github.qiny.player.output.VolumePcmSink
 import io.github.qiny.player.output.AndroidPcmTrackOpener
 import io.github.qiny.player.runtime.PlaybackCoreRuntime
@@ -113,16 +115,23 @@ class QinyPlayer(
         onWritable = { wakeTarget.get()?.invoke() },
     )
 
-    private val volumeSink = VolumePcmSink(
-        delegate = config.sink ?: audioTrackSink,
-        volumeProvider = { appVolume * duckFactor },
-    )
+    private val volumeProvider: () -> Float = { appVolume * duckFactor }
+
+    /** 自定义 sink 可换路时保留 ReroutableOutputSink 能力，供 refreshOutputRoute / takeoverExclusive 使用 */
+    private val volumeSink: io.github.qiny.core.engine.PcmOutputSink = when (val custom = config.sink) {
+        is ReroutableOutputSink -> ReroutableVolumePcmSink(custom, volumeProvider)
+        null -> VolumePcmSink(audioTrackSink, volumeProvider)
+        else -> VolumePcmSink(custom, volumeProvider)
+    }
 
     private val planner = TransitionPlanner(config.outputParametersLoader)
     private val core = PlaybackCore(planner)
     private val defaultOpener = ContainerTrackOpener(
         openSource = androidTrackSourceOpener(appContext),
-        decoderFactory = { format -> InProcessDecoderFactory.create(format, config.decoderPriority) },
+        decoderFactory = QinyDecoders.chain(
+            plugins = config.decoderPlugins,
+            includeBuiltIn = config.includeBuiltInDecoders,
+        ),
     )
     private val runtime = PlaybackCoreRuntime(
         core = core,
@@ -146,6 +155,9 @@ class QinyPlayer(
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && !released) {
+                // USB 独占设备拔出由换路逻辑自动退回共享输出续播，不当作耳机拔出暂停
+                val switchable = config.sink as? ReroutableOutputSink
+                if (switchable?.isExternalRouteActive() == true) return@onReceive
                 pause()
             }
         }
@@ -378,6 +390,37 @@ class QinyPlayer(
         }
     }
 
+    /**
+     * 重算输出路由：仅当 [config] 的 sink 实现 [ReroutableOutputSink] 时生效（如 USB 独占与共享输出选路）。
+     * 结果经 [onResult] 回到主线程；未实现可换路 sink 时直接报告 false。
+     */
+    fun refreshOutputRoute(reseek: Boolean = true, onResult: (Boolean) -> Unit = {}) = runOnMain {
+        if (released) {
+            onResult(false)
+            return@runOnMain
+        }
+        mainScope.launch {
+            val switched = engine.refreshOutputRoute(reseek)
+            publishEngineSnapshot()
+            onResult(switched)
+        }
+    }
+
+    /**
+     * 在引擎线程一并完成「停住当前输出 → 执行 [claim] 取外部设备 → 改道」。
+     * 用于 USB 独占接管：取设备会解绑内核驱动，必须先停平台输出再接管。
+     */
+    fun takeoverExclusive(claim: () -> Unit, reseek: Boolean = true, onResult: (Boolean) -> Unit = {}) = runOnMain {
+        if (released) {
+            onResult(false)
+            return@runOnMain
+        }
+        mainScope.launch {
+            val switched = engine.takeoverExclusive(claim, reseek)
+            publishEngineSnapshot()
+            onResult(switched)
+        }
+    }
     fun setRepeatMode(mode: TimelineRepeatMode) = runOnMain {
         if (released) return@runOnMain
         engine.setRepeatMode(mode)

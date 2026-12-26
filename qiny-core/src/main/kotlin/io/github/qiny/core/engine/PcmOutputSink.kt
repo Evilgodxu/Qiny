@@ -63,5 +63,12 @@ interface ReroutableOutputSink : PcmOutputSink {
         claim()
         return refreshRoute()
     }
+
+    /**
+     * 当前是否由外部独占路由接管（如 USB DAC 独占输出），或刚刚离开独占路由。
+     * 宿主据此忽略 `ACTION_AUDIO_BECOMING_NOISY`：独占设备拔出由换路逻辑自动退回共享输出继续播放，
+     * 不应被当成耳机拔出而暂停。默认 false（普通共享输出仍按耳机拔出暂停处理）。
+     */
+    fun isExternalRouteActive(): Boolean = false
 }
 

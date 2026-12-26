@@ -1,0 +1,7 @@
+{
+  global:
+    Java_io_github_qiny_nativecodec_NativeCodec_*;
+    Java_io_github_qiny_nativecodec_resample_NativeResampler_*;
+  local:
+    *;
+};

@@ -2,6 +2,7 @@ package io.github.qiny.player.output
 
 import io.github.qiny.core.codec.PcmEncoding
 import io.github.qiny.core.engine.PcmOutputSink
+import io.github.qiny.core.engine.ReroutableOutputSink
 import java.nio.ByteBuffer
 
 /**
@@ -40,6 +41,50 @@ class VolumePcmSink(
     override fun markEndOfStream() = delegate.markEndOfStream()
 
     override fun hasPendingData(): Boolean = delegate.hasPendingData()
+
+    override fun close() = delegate.close()
+}
+
+/**
+ * [ReroutableOutputSink] 版本的音量装饰器：把 [refreshRoute] / [takeover] 透传给被装饰的可换路输出端，
+ * 让播放中切换共享 / USB 独占等路线时音量与闪避仍由本层统一施加。
+ */
+class ReroutableVolumePcmSink(
+    private val delegate: ReroutableOutputSink,
+    private val volumeProvider: () -> Float,
+) : ReroutableOutputSink {
+
+    override fun configure(sampleRate: Int, channelCount: Int, encoding: PcmEncoding) =
+        delegate.configure(sampleRate, channelCount, encoding)
+
+    override fun write(pcm: ByteBuffer, gain: Float): Int =
+        delegate.write(pcm, gain * volumeProvider().coerceIn(0f, 4f))
+
+    override fun play() = delegate.play()
+
+    override fun pause() = delegate.pause()
+
+    override fun flush() = delegate.flush()
+
+    override fun beginFadeOut(durationMs: Int): Int = delegate.beginFadeOut(durationMs)
+
+    override fun armFadeIn(durationMs: Int) = delegate.armFadeIn(durationMs)
+
+    override fun clearFade() = delegate.clearFade()
+
+    override fun positionUs(): Long = delegate.positionUs()
+
+    override fun bufferedFrames(): Long = delegate.bufferedFrames()
+
+    override fun markEndOfStream() = delegate.markEndOfStream()
+
+    override fun hasPendingData(): Boolean = delegate.hasPendingData()
+
+    override fun refreshRoute(): Boolean = delegate.refreshRoute()
+
+    override fun takeover(claim: () -> Unit): Boolean = delegate.takeover(claim)
+
+    override fun isExternalRouteActive(): Boolean = delegate.isExternalRouteActive()
 
     override fun close() = delegate.close()
 }

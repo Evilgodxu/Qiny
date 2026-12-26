@@ -28,10 +28,13 @@ import io.github.qiny.core.util.ignoreFailure
  * 数据源由 [openSource] 按条目建出（本地文件、内容 URI 或在线随机读源），
  * 容器按 [containers] 顺序逐个尝试，首个返回解复用器的接管数据源；
  * 解复用器规格交 [decoderFactory] 配解码器。任一步失败都会关闭已打开的资源再把异常抛给引擎。
+ *
+ * 解码器由调用方显式提供：平台 MediaCodec 链（播放器默认）、自研无损插件（`qiny-native` 的
+ * `LosslessDecoderFactory`）或第三方 `AudioDecoderPlugin` 均可，本模块不内置任何解码核。
  */
 class ContainerTrackOpener(
     private val openSource: (TimelineEntry) -> RandomAccessSource,
-    private val decoderFactory: ContainerDecoderFactory = LosslessDecoderFactory,
+    private val decoderFactory: ContainerDecoderFactory,
     private val containers: List<ContainerOpener> = DEFAULT_CONTAINERS,
 ) : TrackOpener {
 

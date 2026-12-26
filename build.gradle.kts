@@ -7,5 +7,5 @@ plugins {
 
 allprojects {
     group = "io.github.qiny"
-    version = "0.0.1"
+    version = "0.0.2"
 }

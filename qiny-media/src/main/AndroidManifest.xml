@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 媒体播放前台服务所需权限；Android 13+ 的 POST_NOTIFICATIONS 运行时授权由宿主应用请求 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application>
+        <!-- 内置前台播放服务：宿主可直接继承 QinyMediaService，或用自己的 Service 配合 QinyMediaBridge -->
+        <service
+            android:name="io.github.qiny.media.QinyMediaService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+    </application>
+</manifest>

@@ -6,7 +6,6 @@ import io.github.qiny.core.engine.CoreEngineState
 import io.github.qiny.core.engine.OutputParametersLoader
 import io.github.qiny.core.engine.PcmOutputSink
 import io.github.qiny.core.engine.TrackOpener
-import io.github.qiny.player.codec.DecoderPriority
 
 /**
  * Qiny 时间线上的一个媒体项。
@@ -56,6 +55,11 @@ data class QinyPlayerState(
  *
  * @param trackOpener 自定义轨道打开器；为 null 时使用内置 `ContainerTrackOpener`
  *   （10 种容器解复用 + 本地 / ContentResolver / HTTP Range 数据源）。
+ * @param decoderPlugins 可插拔解码器插件，排在 Qiny 内置解码器之前；首个能接管该格式的插件生效。
+ *   默认空表示只用平台内置解码器（`PlatformDecoderFactory`）；接自研无损核传 `qiny-native` 的
+ *   `LosslessDecoderFactory`，接第三方解码器传自定义 `AudioDecoderPlugin`。
+ * @param includeBuiltInDecoders 是否启用 Qiny 内置平台解码器（MediaCodec + 纯 Kotlin PCM/AIFF-C）；
+ *   设为 false 时只使用 `decoderPlugins`，没有任何插件接管的格式会报告不支持。
  * @param sink 自定义 PCM 写出端（如 USB 独占、Oboe/AAudio 桥接）；为 null 时使用内置 AudioTrack 输出。
  * @param outputParametersLoader 每个条目首个样本写出前的参数（如 ReplayGain 线性增益），默认原样 1f。
  */
@@ -63,7 +67,9 @@ class QinyPlayerConfig(
     val trackOpener: TrackOpener? = null,
     val sink: PcmOutputSink? = null,
     val outputParametersLoader: OutputParametersLoader = OutputParametersLoader { io.github.qiny.core.engine.OutputParameters.UNITY },
-    val decoderPriority: DecoderPriority = DecoderPriority.NATIVE_FIRST,
+
+    val decoderPlugins: List<io.github.qiny.core.codec.AudioDecoderPlugin> = emptyList(),
+    val includeBuiltInDecoders: Boolean = true,
     val audioAttributes: AudioAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)

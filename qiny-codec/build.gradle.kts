@@ -6,30 +6,15 @@ plugins {
     `maven-publish`
 }
 
+// 纯 Kotlin 容器解复用与 PCM 工具模块：不再包含任何原生库或自研解码核。
+// 要自研无损解码请额外引入可选模块 :qiny-native，并把 LosslessDecoderFactory 作为插件传入。
 android {
     namespace = "io.github.qiny.codec"
     compileSdk = libs.versions.compileSdk.get().toInt()
     compileSdkMinor = libs.versions.compileSdkMinor.get().toInt()
-    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         minSdk = libs.versions.minSdk.get().toInt()
-        consumerProguardFiles("consumer-rules.pro")
-        ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
-        }
-        externalNativeBuild {
-            cmake {
-                arguments += listOf("-DANDROID_STL=c++_static")
-            }
-        }
-    }
-
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = "4.4.5"
-        }
     }
 
     compileOptions {
@@ -73,8 +58,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
-    androidTestImplementation(libs.androidx.junit)
-    androidTestImplementation(libs.androidx.test.runner)
 }
 
 afterEvaluate {
@@ -87,7 +70,7 @@ afterEvaluate {
                 version = project.version.toString()
                 pom {
                     name = "Qiny Codec"
-                    description = "Self-contained lossless audio decoders (FLAC/ALAC/APE/PCM/AIFF-C), resampler and demuxers of Qiny (轻音)."
+                    description = "Demuxers (FLAC/MP3/MP4/Ogg/WAV/AIFF/APE/MKV/ADTS/AMR), PCM utilities and pure-Kotlin fallback decoders of Qiny (轻音)."
                     url = "https://github.com/Evilgodxu/Qiny"
                     developers {
                         developer {

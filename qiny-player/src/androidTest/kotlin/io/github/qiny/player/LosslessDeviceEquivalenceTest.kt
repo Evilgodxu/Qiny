@@ -2,9 +2,8 @@ package io.github.qiny.player
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import io.github.qiny.codec.LosslessAudioDecoder
-import io.github.qiny.player.codec.DecoderPriority
-import io.github.qiny.player.codec.InProcessDecoderFactory
+import io.github.qiny.nativecodec.LosslessAudioDecoder
+import io.github.qiny.player.codec.PlatformDecoderFactory
 import io.github.qiny.player.source.FileRandomAccessSource
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -24,8 +23,8 @@ class LosslessDeviceEquivalenceTest {
     private fun readAsset(name: String): ByteArray =
         InstrumentationRegistry.getInstrumentation().context.assets.open("audio/$name").use { it.readBytes() }
 
-    private suspend fun decodeAsset(name: String, priority: DecoderPriority? = null) =
-        if (priority == null) {
+    private suspend fun decodeAsset(name: String, platform: Boolean = false) =
+        if (!platform) {
             LosslessAudioDecoder.decodeAll(readAsset(name))
         } else {
             val source = object : io.github.qiny.core.container.RandomAccessSource {
@@ -40,7 +39,7 @@ class LosslessDeviceEquivalenceTest {
             }
             LosslessAudioDecoder.decodeAll(
                 source,
-                decoderFactory = { format -> InProcessDecoderFactory.create(format, priority) },
+                decoderFactory = { format -> PlatformDecoderFactory.create(format) },
             )
         }
 
@@ -72,7 +71,7 @@ class LosslessDeviceEquivalenceTest {
     }
 
     @Test
-    fun `文件随机读源与_PLATFORM_FIRST_优先级均可用`() = runBlocking {
+    fun `文件随机读源与平台解码器插件均可用`() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val file = File(context.cacheDir, "qiny-offline-test.flac").apply {
             writeBytes(readAsset("chime_16.flac"))
@@ -81,9 +80,9 @@ class LosslessDeviceEquivalenceTest {
             val nativeDecoded = LosslessAudioDecoder.decodeAll(FileRandomAccessSource(file))
             assertEquals("qiny.flac.decoder", nativeDecoded.decoderName)
 
-            val platformDecoded = decodeAsset("chime_16.flac", DecoderPriority.PLATFORM_FIRST)
+            val platformDecoded = decodeAsset("chime_16.flac", platform = true)
             assertTrue(
-                "PLATFORM_FIRST 应走平台解码器，实际 ${platformDecoded.decoderName}",
+                "平台解码器应被使用，实际 ${platformDecoded.decoderName}",
                 !platformDecoded.decoderName.startsWith("qiny."),
             )
             assertEquals(nativeDecoded.sampleRate, platformDecoded.sampleRate)
@@ -99,7 +98,7 @@ class LosslessDeviceEquivalenceTest {
         Unit
     }
 
-    private fun toInt16Samples(audio: io.github.qiny.codec.DecodedAudio): ShortArray {
+    private fun toInt16Samples(audio: io.github.qiny.nativecodec.DecodedAudio): ShortArray {
         val count = audio.pcm.size / audio.encoding.bytesPerSample
         val out = ShortArray(count)
         val view = java.nio.ByteBuffer.wrap(audio.pcm).order(java.nio.ByteOrder.LITTLE_ENDIAN)

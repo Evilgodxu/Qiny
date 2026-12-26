@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 只匹配音频类 USB 设备，避免无关设备弹窗 -->
+<resources>
+    <usb-device class="1" />
+</resources>
