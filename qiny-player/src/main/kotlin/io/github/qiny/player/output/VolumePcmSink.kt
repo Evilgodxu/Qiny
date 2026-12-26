@@ -57,8 +57,10 @@ class ReroutableVolumePcmSink(
     override fun configure(sampleRate: Int, channelCount: Int, encoding: PcmEncoding) =
         delegate.configure(sampleRate, channelCount, encoding)
 
-    override fun write(pcm: ByteBuffer, gain: Float): Int =
-        delegate.write(pcm, gain * volumeProvider().coerceIn(0f, 4f))
+    override fun write(pcm: ByteBuffer, gain: Float): Int {
+        val factor = if (delegate.isExternalVolumeControlActive()) 1f else volumeProvider().coerceIn(0f, 4f)
+        return delegate.write(pcm, gain * factor)
+    }
 
     override fun play() = delegate.play()
 
@@ -85,6 +87,8 @@ class ReroutableVolumePcmSink(
     override fun takeover(claim: () -> Unit): Boolean = delegate.takeover(claim)
 
     override fun isExternalRouteActive(): Boolean = delegate.isExternalRouteActive()
+
+    override fun isExternalVolumeControlActive(): Boolean = delegate.isExternalVolumeControlActive()
 
     override fun close() = delegate.close()
 }

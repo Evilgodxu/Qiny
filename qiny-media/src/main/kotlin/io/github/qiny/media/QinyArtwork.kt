@@ -8,75 +8,36 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import android.media.MediaMetadataRetriever
 import androidx.core.graphics.createBitmap
-import androidx.core.net.toUri
-import io.github.qiny.core.util.ignoreFailure
-import io.github.qiny.tag.FileTagSource
-import io.github.qiny.tag.QinyTags
-import java.io.File
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/**
- * 通知/锁屏封面取图，行为对齐忆潮：优先读曲目内嵌封面（本地文件先走 `qiny-tag` 的容器解析，
- * 覆盖 FLAC / MP3 / MP4 / Ogg / APE / WAV / AIFF；再退回 `MediaMetadataRetriever`），
- * 无封面时用宿主应用图标兜底，保证通知始终有图可显示；取回的图统一居中裁成正方形。
- */
+/** 封面解码与裁切工具：通知 largeIcon 与 MediaSession ART 共用 */
 internal object QinyArtwork {
 
-    /** 读取并裁出内嵌封面；没有封面或解码失败返回 null */
-    fun load(context: Context, sourceKey: String?, sizePx: Int): Bitmap? {
-        val raw = readEmbeddedCover(context, sourceKey) ?: return null
+    /** 把内嵌图片字节解码并按 sizePx 居中裁成方形；字节为空或解码失败返回 null */
+    fun decodeCover(bytes: ByteArray?, sizePx: Int): Bitmap? {
+        if (bytes == null || bytes.isEmpty()) return null
+        val targetSize = sizePx.coerceAtLeast(1)
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(raw, 0, raw.size, options)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         if (options.outWidth <= 0 || options.outHeight <= 0) return null
         var sample = 1
-        while (max(options.outWidth, options.outHeight) / (sample * 2) >= sizePx) sample *= 2
+        while (max(options.outWidth, options.outHeight) / (sample * 2) >= targetSize) sample *= 2
         val decodeOptions = BitmapFactory.Options().apply {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        val decoded = runCatching { BitmapFactory.decodeByteArray(raw, 0, raw.size, decodeOptions) }.getOrNull() ?: return null
-        return fitSquare(decoded, sizePx)
+        val decoded = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions) }.getOrNull() ?: return null
+        return fitSquare(decoded, targetSize)
     }
 
-    /** 无内嵌封面时的兜底图：宿主应用图标裁成正方形 */
+    /** 可选兜底图：宿主应用图标裁成正方形（仅配置开启时作为通知图标） */
     fun appIcon(context: Context, sizePx: Int): Bitmap? {
         val icon = runCatching { context.applicationInfo.loadIcon(context.packageManager) }.getOrNull() ?: return null
         val bitmap = drawableToBitmap(icon, sizePx) ?: return null
         return fitSquare(bitmap, sizePx)
-    }
-
-    private fun readEmbeddedCover(context: Context, sourceKey: String?): ByteArray? {
-        if (sourceKey.isNullOrBlank()) return null
-        val file = localFileOf(sourceKey)
-        if (file != null && file.isFile) {
-            val fromTags = runCatching { QinyTags.readCover(FileTagSource(file)) }.getOrNull()
-            if (fromTags != null && fromTags.isNotEmpty()) return fromTags
-        }
-        val retriever = MediaMetadataRetriever()
-        return try {
-            if (file != null && file.isFile) {
-                retriever.setDataSource(file.absolutePath)
-            } else if (sourceKey.startsWith("content://") || sourceKey.startsWith("android.resource://")) {
-                retriever.setDataSource(context, sourceKey.toUri())
-            } else {
-                return null
-            }
-            retriever.embeddedPicture
-        } catch (_: Exception) {
-            null
-        } finally {
-            ignoreFailure { retriever.release() }
-        }
-    }
-
-    private fun localFileOf(sourceKey: String): File? = when {
-        sourceKey.startsWith("/") -> File(sourceKey)
-        sourceKey.startsWith("file://") -> runCatching { sourceKey.toUri().path }.getOrNull()?.let(::File)
-        else -> null
     }
 
     private fun drawableToBitmap(drawable: Drawable, sizePx: Int): Bitmap? {

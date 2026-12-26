@@ -78,6 +78,15 @@ class UsbExclusiveDac private constructor(
         range
     }
 
+    /** 读一次设备当前硬件音量（1/256 dB）；未声明可写音量单元或读失败返回 null */
+    fun readHardwareVolume(): Int? = withDevice(null) {
+        val unit = volumeUnit ?: descriptors.outputs
+            .firstNotNullOfOrNull { descriptors.playbackFeatureUnit(it) }
+            ?.also { volumeUnit = it }
+            ?: return@withDevice null
+        control.currentVolume(unit)
+    }
+
     /** 写硬件音量，单位 1/256 dB；未读到区间即失败。只有真正写成才记归还标记，写失败不触发额外写入 */
     fun setHardwareVolume(value: Int): Boolean = withDevice(false) {
         val unit = volumeUnit ?: return@withDevice false

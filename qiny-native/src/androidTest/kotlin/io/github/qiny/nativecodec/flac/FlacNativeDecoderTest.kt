@@ -5,6 +5,8 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.qiny.codec.flac.FlacContainer
+import io.github.qiny.codec.flac.FlacSpecificConfig
 import io.github.qiny.core.codec.PcmEncoding
 import java.io.ByteArrayOutputStream
 import java.io.File

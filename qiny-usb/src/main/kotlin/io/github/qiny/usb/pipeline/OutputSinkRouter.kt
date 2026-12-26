@@ -65,6 +65,9 @@ class OutputSinkRouter(
             System.nanoTime() / 1_000_000L - switchedAt in 0..EXCLUSIVE_LEAVE_QUIET_MS
     }
 
+    /** 独占路由承接期间音量归独占写出端（硬件音量或独占数字音量）管理，外层不再叠乘播放器音量 */
+    override fun isExternalVolumeControlActive(): Boolean = route == OutputRoute.USB_EXCLUSIVE
+
     private val active: PcmOutputSink
         get() = if (route == OutputRoute.USB_EXCLUSIVE) exclusive else shared
 

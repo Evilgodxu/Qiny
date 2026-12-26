@@ -50,8 +50,11 @@ open class QinyMediaService : Service(), QinyForegroundHost {
 
         fun notificationConfig(context: Context): QinyNotificationConfig
 
-        fun metadataFor(state: QinyPlayerState): QinyMediaMetadata? =
-            QinyMediaStateMapper.fallbackMetadata(state.currentItem)
+        /** 宿主额外元数据覆盖（非空字段优先）；默认返回 null，由桥接层自动读内嵌标签并回退队列项字段 */
+        fun metadataFor(state: QinyPlayerState): QinyMediaMetadata? = null
+
+        /** 可选外部音量通道（如 USB 独占音量）；null 或发出 null 刻度时走系统本地音量 */
+        fun externalVolume(): QinyExternalVolume? = null
 
         /** 服务销毁时是否调用 `player.release()`；默认 false，播放器仍归宿主管理 */
         val releasePlayerOnDestroy: Boolean
@@ -85,12 +88,15 @@ open class QinyMediaService : Service(), QinyForegroundHost {
         provider()?.notificationConfig(context)
             ?: error("QinyMediaService 未配置通知：请提供 Provider.notificationConfig 或重写 notificationConfig()")
 
-    /** 切曲时取当前曲目元数据；默认通过 [Provider] 获取 */
+    /** 切曲时取宿主额外元数据覆盖；默认通过 [Provider] 获取（null 表示不覆盖，由桥接层自动补齐） */
     protected open fun metadataFor(state: QinyPlayerState): QinyMediaMetadata? =
-        provider()?.metadataFor(state) ?: QinyMediaStateMapper.fallbackMetadata(state.currentItem)
+        provider()?.metadataFor(state)
 
     /** 服务销毁时是否释放播放器；默认由 [Provider.releasePlayerOnDestroy] 决定 */
     protected open fun shouldReleasePlayerOnDestroy(): Boolean = provider()?.releasePlayerOnDestroy ?: false
+
+    /** 外部音量接管；默认通过 [Provider] 获取 */
+    protected open fun externalVolume(): QinyExternalVolume? = provider()?.externalVolume()
 
     override fun onCreate() {
         super.onCreate()
@@ -102,6 +108,7 @@ open class QinyMediaService : Service(), QinyForegroundHost {
             config = configValue!!,
             scope = serviceScope,
             foregroundHost = this,
+            initialExternalVolume = externalVolume(),
         )
         bridge.start()
         serviceScope.launch {
@@ -227,6 +234,7 @@ open class QinyMediaService : Service(), QinyForegroundHost {
             notificationConfig: (Context) -> QinyNotificationConfig,
             metadata: ((QinyPlayerState) -> QinyMediaMetadata?)? = null,
             releasePlayerOnDestroy: Boolean = false,
+            externalVolume: QinyExternalVolume? = null,
         ) {
             installedProvider = object : Provider {
                 override fun createPlayer(): QinyPlayer = player()
@@ -235,7 +243,9 @@ open class QinyMediaService : Service(), QinyForegroundHost {
                     notificationConfig.invoke(context)
 
                 override fun metadataFor(state: QinyPlayerState): QinyMediaMetadata? =
-                    metadata?.invoke(state) ?: QinyMediaStateMapper.fallbackMetadata(state.currentItem)
+                    metadata?.invoke(state)
+
+                override fun externalVolume(): QinyExternalVolume? = externalVolume
 
                 override val releasePlayerOnDestroy: Boolean
                     get() = releasePlayerOnDestroy

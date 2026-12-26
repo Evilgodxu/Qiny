@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.0.3（2026-12-26）
+
+### 媒体通知与元数据（`:qiny-media`）：真实标签自动加载与封面修复
+- 新增公开 `QinyTrackMetadataLoader.load(...)`：`qiny-tag` 内嵌标签优先、平台 `MediaMetadataRetriever` 兜底；支持本地路径、`file://` 与 `content://`（经 ContentResolver 文件描述符 + FileChannel 绝对位置随机读的内部 `TagSource`，直接解析 WAV 尾部 `ID3 ` 块等大容器，不整文件入内存）；封面居中裁方形解码失败再回退平台读取器。
+- `QinyMediaBridge` 默认开启异步内嵌元数据加载（`QinyNotificationConfig.autoLoadMetadata = true`，默认 true），改为**逐字段合并**：宿主显式非空字段 > 内嵌标签 > 队列项 `title`/`artist` > 文件名兜底；`QinyMediaService` 的 `metadata` 回调默认返回 `null`，不再用队列兜底标题覆盖真实标签标题（修复长标签/URI 场景标题显示原始路径或硬编码文本）。
+- 修复 WAV 等内嵌封面未展示正确封面的问题：`QinyMediaSession` 同时写入 `METADATA_KEY_MEDIA_ID`、`TITLE`、`ARTIST`、`ALBUM`、`ART`、`ALBUM_ART`、`DURATION`；通知 `contentText` 为艺术家、`subText` 为专辑；`largeIcon` 只在有真实封面时设置，`fallbackArtworkToAppIcon` 默认 `false`（不再拿应用图标冒充专辑封面，需要旧行为可显式开启 `fallbackArtworkToAppIcon = true`）。
+- 新增 `QinyMediaBridge.invalidateMetadataCache(mediaId: String? = null)`：标签写入或封面修改后清缓存立即重读；缓存最近 8 首元数据与封面。
+- `MediaSession` 初始化本地音量流为 `AudioManager.STREAM_MUSIC`（音频属性正确使用 `USAGE_MEDIA` / `CONTENT_TYPE_MUSIC`），外部音量接管期间平滑切换 `setPlaybackToRemote` 与 `setPlaybackToLocal`。
+
+### USB 独占音量与链路查询（`:qiny-usb`、`:qiny-core`、`:qiny-player`、`:qiny-media`）
+- 新增纯 Kotlin `ExclusiveVolume`（对齐忆潮）：数字音量 `-80..0dB`、默认 `-30dB`、0.5dB 步进（160 步）；硬件音量默认区间自下而上 25% 并按设备 `res` 步进对齐，连续音量（`res <= 0`）按区间宽度自适应约 100 档，上下限收口到 `[-80dB, 0dB]`；数字与硬件音量独立记忆、互斥生效，软件提供 `softwareGain(): Float?`（硬件接管时为 `null`）。
+- **多级自回退策略内建进 `UsbAudioOutput`，无需宿主写胶水**：DAC 硬件音量优先（先 `previewHardwareValue` 写设备成功再让软件让位）→ 读不到硬件区间或写硬件失败（初次/调档失败重试后仍失败）立即回退独占数字音量（宁可多衰减也不停在旧高音量）→ 无会话/让出/路由退回共享时软件立即接回并交还本地音量。控制传输在 IO 线程 `Mutex` 串行执行并校验会话身份。
+- 音量查询与控制直达接口：`volumeScale()` / `volumeScaleState: StateFlow<ExclusiveVolumeScale>`（最小/最大/当前 1/256 dB、步长、档位序号、`fraction`、`label`/`minLabel`/`maxLabel` 分贝文本、`isHardwareControlled`、`policy: ExclusiveVolumePolicy`），以及 `minVolumeUnits` / `maxVolumeUnits` / `currentVolumeUnits`、`minVolumeStep` / `maxVolumeStep` / `currentVolumeStep`、`setVolumeStep(step): Boolean`、`setVolumeFraction(fraction): Boolean`、`adjustVolume(direction): Boolean`、`setHardwareVolumePreferred(preferred)`、`isHardwareVolumePreferred`、`refreshExclusiveVolumePolicy()`；新增 `formatVolumeDb(units): String`。音量默认自动持久化到库私有 SharedPreferences（`persistVolume` 可关，`preferHardwareVolume` 可关）。
+- 全链路只读查询：新增 `UsbAudioChainSnapshot`（`source` 原始格式 / `decoded` 解码器与 PCM / `output` 请求规格与设备真实规格及平台混音速率 `platformMixSampleRate`、是否重采样 / `route` / `usbState` / `usbClaimed` / `deviceName` / `deviceInfo` / `bitPerfect`（非独占统一 `forRoute` 报 `SHARED_OUTPUT`）/ `volume` / `lastExclusiveFailure`）；`UsbAudioOutput.chainSnapshot: StateFlow<UsbAudioChainSnapshot>` 与同步 `queryAudioChain(): UsbAudioChainSnapshot` 随时可查。
+- 音量外层叠加去重：`:qiny-core` `ReroutableOutputSink` 新增默认方法 `isExternalVolumeControlActive(): Boolean = false`；`OutputSinkRouter` 仅在 `USB_EXCLUSIVE` 路由承接期间返回 true（不含离开后 1.5s noisy 宽限窗）；`ReroutableVolumePcmSink` 此时不再把外层播放器音量叠乘进 PCM 增益块，避免与独占硬件音量双重衰减或破坏直通位完美。
+- 外部音量与机身音量键：`qiny-media` 新增 `QinyExternalVolume`（`scale: StateFlow<QinyVolumeScale?>`、`setStep`、`adjustVolume`）与 `QinyVolumeScale`，`QinyMediaBridge.externalVolume` 与 `QinyMediaService.install(..., externalVolume = ...)` / `Provider.externalVolume()` 支持运行期接管/归还 MediaSession 远端音量（`VolumeProviderCompat` 支持非 0 `minStep` 偏移），不引入 `media` 与 `usb` 反向依赖。
+- `UsbExclusiveDac` 新增 `readHardwareVolume(): Int?` 读取设备当前硬件音量。
+- `UsbAudioOutput` 的 `appVolume` / `hardwareVolumeControlled` 构造参数改为可空 lambda（默认 `null` 走内建 `ExclusiveVolume` 策略），传入非空时仍覆盖对应一侧供高级宿主自管。
+
+### 文档与示例
+- 新增 `docs/CONTROL_AND_QUERY.md`（音量策略/接口返回/线程要求/自由度、全链路查询字段说明、元数据与通知控制、外部音量接入示例），并在 `README.md` 加入口链接。
+- Demo：移除硬编码 `"轻音 Qiny Demo"` 艺术家覆盖；内置合成样片首次自动写入演示标签与内嵌封面；自动发现应用外部目录 `DEMON'S_SHOT.wav`，支持 `--es audio_path` / `--es audio_uri` 与 SAF 选曲（带持久读取权限与文件名初始标题）；播放卡片展示真实封面缩略图/标题/艺术家/专辑；USB 接管时音量条切换为独占分贝/档位并显示策略原因与硬件优先开关；新增全链路快照展示与主动查询按钮；接入独占音量到 MediaSession 远端音量。
+
+### 测试与验证
+- 新增 `ExclusiveVolumeTest`（刻度、默认 25%、回退策略、栅格与连续区间自适应、预演与格式化）、`VolumePcmSinkTest`（外部音量控制时外层不叠乘），扩充 `OutputSinkRouterTest`（外部音量控制标记只在独占路由成立）。
+- 修复 0.0.2 遗留的 androidTest 编译/断言失配（仅测试代码）：`AlacNativeDecoderTest` / `FlacNativeDecoderTest` 补 `io.github.qiny.codec.*` 中 `AlacSpecificConfig` / `FlacSpecificConfig` / `FlacContainer` 的导入；`QinyPlayerDeviceTest` 按 0.0.2「默认平台解码」契约显式传 `decoderPlugins = listOf(LosslessDecoderFactory)` 以继续验证自研 FLAC/ALAC 链路。
+- JVM 单测 **549 条全部通过**（0 failure / 0 error / 0 skipped）；模拟器仪器测试 `:qiny-native` **21/21**、`:qiny-player` **5/5** 全部通过；`lintDebug` 全部 **0 error / 0 warning**；全 4 ABI Release 构建、签名 APK（仅 v2 签名）与 `publishToMavenLocal` 通过；`DEMON'S_SHOT.wav` 在模拟器上以本地路径与 SAF `content://` 两种方式实测通知封面、MediaSession 标题/艺术家/专辑正确。
+
 ## 0.0.2（2026-12-26）
 
 ### 新增：内置解码器彻底解耦（`:qiny-native` 可选 + 默认平台解码）

@@ -9,14 +9,17 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.media.AudioManager
+import android.os.Build
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.media.app.NotificationCompat as MediaNotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.media.VolumeProviderCompat
+import androidx.media.app.NotificationCompat as MediaNotificationCompat
+import io.github.qiny.player.QinyMediaItem
 import io.github.qiny.player.QinyPlayer
 import io.github.qiny.player.QinyPlayerState
 import java.io.Closeable
@@ -48,8 +51,11 @@ interface QinyForegroundHost {
  *
  * - `MediaSession`：锁屏 / 蓝牙耳机 / 车机 / 系统媒体中心的播放控制入口；
  * - `PlaybackState`：按 [QinyPlayerState] 映射状态、位置、倍速与可用动作（播放、暂停、停止、上一首、下一首、拖动）；
- * - `MediaMetadata`：标题、艺术家、专辑、封面与时长（宿主通过 [updateMetadata] 提供；未提供时用队列项字段兜底）；
- * - MediaStyle 通知：播放/暂停、上一首/下一首、可选停止；由 [QinyForegroundHost] 决定是否进入前台。
+ * - `MediaMetadata`：标题、艺术家、专辑、封面（`ART` 与 `ALBUM_ART`）与时长；宿主通过 [updateMetadata]
+ *   给的非空字段优先，未给的字段默认由内嵌标签自动加载补齐（[QinyNotificationConfig.autoLoadMetadata]）；
+ * - MediaStyle 通知：播放/暂停、上一首/下一首、可选停止；`contentText` 为艺术家、`subText` 为专辑，
+ *   `largeIcon` 只在拿到真实封面（或显式开启应用图标兜底）时设置，不拿假封面冒充专辑封面；
+ * - 音量：默认本地媒体音量；设置 [externalVolume] 后接管音量键、蓝牙与系统音量面板，切回 null 自动归还系统。
  *
  * 两种用法：
  * 1. 直接用内置 [QinyMediaService]（推荐，App 只需继承并提供播放器与通知小图标）；
@@ -63,6 +69,7 @@ class QinyMediaBridge(
     private val config: QinyNotificationConfig,
     scope: CoroutineScope? = null,
     private val foregroundHost: QinyForegroundHost? = null,
+    initialExternalVolume: QinyExternalVolume? = null,
 ) : Closeable {
 
     private val appContext = context.applicationContext
@@ -70,6 +77,7 @@ class QinyMediaBridge(
     private val scope: CoroutineScope = scope ?: CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val session: MediaSessionCompat = MediaSessionCompat(appContext, MEDIA_SESSION_TAG).apply {
+        setPlaybackToLocal(AudioManager.STREAM_MUSIC)
         setCallback(object : MediaSessionCompat.Callback() {
             override fun onPlay() = player.play()
 
@@ -93,6 +101,14 @@ class QinyMediaBridge(
             }
         })
     }
+
+    /** 外部音量通道；切换或刻度流更新后自动切 `setPlaybackToRemote` / `setPlaybackToLocal` */
+    var externalVolume: QinyExternalVolume? = initialExternalVolume
+        set(value) {
+            field = value
+            applyExternalVolumeNow()
+            collectExternalVolume()
+        }
 
     /** 系统媒体会话；需要自行扩展（如 MediaBrowser）时可直接取用 */
     val mediaSession: MediaSessionCompat
@@ -123,43 +139,62 @@ class QinyMediaBridge(
 
     private var stateJob: Job? = null
     private var infoJob: Job? = null
-    private var artworkJob: Job? = null
+    private var metadataJob: Job? = null
+    private var externalVolumeJob: Job? = null
+    private var remoteVolumeActive = false
+    private var remoteVolumeProvider: VolumeProviderCompat? = null
 
-    /** 内嵌封面缓存（mediaId → 已裁方形位图；无封面缓存 null） */
-    private val artworkLock = Any()
-    private val artworkCache = LinkedHashMap<String, Bitmap?>(8, 0.75f, true)
-
-    @Volatile
-    private var artworkRequestedKey: String? = null
-
-    @Volatile
-    private var artworkReadyKey: String? = null
+    /** 内嵌元数据缓存（trackKey → 标题/艺术家/专辑/封面，最近 8 首） */
+    private val metadataCache = LinkedHashMap<String, QinyMediaMetadata>(8, 0.75f, true)
 
     @Volatile
-    private var artworkBitmap: Bitmap? = null
+    private var metadataRequestedKey: String? = null
+
+    @Volatile
+    private var loadedTagMetadata: QinyMediaMetadata? = null
+
+    @Volatile
+    private var loadedTagMediaKey: String? = null
 
     private val artworkSizePx: Int by lazy { QinyArtwork.coverSizePx(appContext) }
 
-    /** 无内嵌封面时的兜底图标（宿主应用图标），保证通知始终有图标可显示 */
+    /** 显式开启 `fallbackArtworkToAppIcon` 时的兜底图标 */
     private val fallbackArtwork: Bitmap? by lazy { QinyArtwork.appIcon(appContext, artworkSizePx) }
 
     /** 最近一次构建的通知；未发布过时按当前状态即时构建 */
-    @Suppress("DEPRECATION")
     val notification: Notification?
         get() = latestNotification ?: run {
             val state = player.state.value
-            buildNotification(state, effectiveMetadata(state), resolveArtwork(state))
+            buildNotification(state, effectiveMetadata(state))
         }
 
     /**
-     * 设置当前曲目的元数据（标题/艺术家/专辑/封面/时长）。
-     * [mediaId] 缺省时绑定到当前曲目；传 null 表示对以后所有曲目生效（全局元数据）。
-     * 切曲后若显式元数据与当前曲目不一致，自动回退到队列项的 title/artist。
+     * 设置当前曲目的元数据覆盖项（标题/艺术家/专辑/封面/时长）。
+     * 非空字段覆盖内嵌标签读取结果；为 null 的字段继续用内嵌标签或队列项兜底。
+     * [mediaId] 缺省时绑定到当前曲目；传 null 表示对以后所有曲目生效（全局覆盖）。
      */
     fun updateMetadata(metadata: QinyMediaMetadata?, mediaId: String? = player.state.value.currentItem?.mediaId) {
         if (closed) return
         explicitMetadata = metadata
         explicitMediaId = mediaId
+        if (started) publish(player.state.value)
+    }
+
+    /** 标签被写入或修改后清缓存并重新读取当前曲目元数据与封面；[mediaId] 为 null 时清空全部缓存 */
+    fun invalidateMetadataCache(mediaId: String? = null) {
+        if (closed) return
+        synchronized(metadataCache) {
+            if (mediaId == null) {
+                metadataCache.clear()
+            } else {
+                metadataCache.keys.removeAll { it.startsWith("$mediaId\n") }
+            }
+        }
+        val current = player.state.value.currentItem
+        if (mediaId == null || current?.mediaId == mediaId) {
+            loadedTagMediaKey = null
+            metadataRequestedKey = null
+        }
         if (started) publish(player.state.value)
     }
 
@@ -175,6 +210,7 @@ class QinyMediaBridge(
         infoJob = scope.launch {
             player.audioInfo.collect { publish(player.state.value) }
         }
+        collectExternalVolume()
     }
 
     /** 强制按当前状态重新发布一次（供 Service 启动后立即同步前台状态） */
@@ -197,8 +233,10 @@ class QinyMediaBridge(
         started = false
         stateJob?.cancel()
         infoJob?.cancel()
-        artworkJob?.cancel()
-        artworkJob = null
+        metadataJob?.cancel()
+        externalVolumeJob?.cancel()
+        metadataJob = null
+        if (remoteVolumeActive) applyLocalVolume()
         if (foregroundActive) {
             foregroundActive = false
             foregroundHost?.onLeaveForeground()
@@ -211,18 +249,16 @@ class QinyMediaBridge(
 
     // ---- 内部实现 ----
 
-    @Suppress("DEPRECATION")
     @Synchronized
     private fun publish(state: QinyPlayerState) {
         if (closed) return
-        ensureArtwork(state)
+        ensureTrackMetadata(state)
         val metadata = effectiveMetadata(state)
-        val artwork = resolveArtwork(state)
-        publishSession(metadata, state, artwork)
-        val notification = buildNotification(state, metadata, artwork)
+        publishSession(metadata, state)
+        val notification = buildNotification(state, metadata)
         latestNotification = notification
         val shouldForeground = QinyMediaStateMapper.shouldBeForeground(state)
-        if (shouldForeground && notification != null) {
+        if (shouldForeground) {
             val host = foregroundHost
             if (host != null) {
                 foregroundActive = true
@@ -237,7 +273,7 @@ class QinyMediaBridge(
                 foregroundActive = false
                 foregroundHost?.onLeaveForeground()
             }
-            if (notification != null && QinyMediaStateMapper.hasNotification(state)) {
+            if (QinyMediaStateMapper.hasNotification(state)) {
                 postNotification(notification)
             } else {
                 cancelNotification()
@@ -245,69 +281,84 @@ class QinyMediaBridge(
         }
     }
 
+    /** 逐字段合并：宿主显式覆盖 → 内嵌标签 → 队列项字段 → 应用图标兜底（若开启） */
     private fun effectiveMetadata(state: QinyPlayerState): QinyMediaMetadata? {
-        val explicit = explicitMetadata
         val item = state.currentItem
-        if (explicit != null && (explicitMediaId == null || explicitMediaId == item?.mediaId)) return explicit
-        return QinyMediaStateMapper.fallbackMetadata(item)
+        val explicit = explicitMetadata?.takeIf { explicitMediaId == null || explicitMediaId == item?.mediaId }
+        val key = item?.let(::trackKeyOf)
+        val tag = if (key != null && key == loadedTagMediaKey) loadedTagMetadata else null
+        val fallbackArt = if (config.fallbackArtworkToAppIcon) fallbackArtwork else null
+        if (item == null) return explicit
+        val fallbackTitle = item.title?.takeIf { it.isNotBlank() }
+            ?: item.sourceKey.substringAfterLast('/').takeIf { it.isNotBlank() }
+            ?: item.mediaId
+        val title = explicit?.title ?: tag?.title ?: fallbackTitle
+        val artist = explicit?.artist ?: tag?.artist ?: item.artist
+        val album = explicit?.album ?: tag?.album
+        val artwork = explicit?.artwork ?: tag?.artwork ?: fallbackArt
+        val durationMs = explicit?.durationMs ?: tag?.durationMs ?: state.durationUs?.let { it / 1000L }
+        return QinyMediaMetadata(
+            title = title,
+            artist = artist,
+            album = album,
+            artwork = artwork,
+            durationMs = durationMs,
+        )
     }
 
-    /** 宿主未提供封面时，按当前曲目异步加载内嵌封面（同曲只取一次，缓存最近 8 首） */
-    private fun ensureArtwork(state: QinyPlayerState) {
-        val item = state.currentItem
-        val key = item?.mediaId ?: return
-        val explicit = explicitMetadata
-        if (explicit?.artwork != null && (explicitMediaId == null || explicitMediaId == key)) return
-        if (key == artworkRequestedKey || key == artworkReadyKey) return
-        artworkRequestedKey = key
-        artworkJob?.cancel()
-        artworkJob = scope.launch {
+    /** 切曲或缓存未命中时，在 IO 线程读一次内嵌标签与封面（同曲只读一次） */
+    private fun ensureTrackMetadata(state: QinyPlayerState) {
+        val item = state.currentItem ?: return
+        val key = trackKeyOf(item)
+        if (key == loadedTagMediaKey || key == metadataRequestedKey) return
+        if (!config.autoLoadMetadata) {
+            metadataRequestedKey = key
+            return
+        }
+        val cached = synchronized(metadataCache) { metadataCache[key] }
+        if (cached != null) {
+            loadedTagMetadata = cached
+            loadedTagMediaKey = key
+            return
+        }
+        metadataRequestedKey = key
+        metadataJob?.cancel()
+        metadataJob = scope.launch {
             val loaded = withContext(Dispatchers.IO) {
-                val cached = synchronized(artworkLock) {
-                    if (artworkCache.containsKey(key)) Triple(true, artworkCache[key], null)
-                    else Triple(false, null, null)
-                }
-                if (cached.first) {
-                    cached.second
-                } else {
-                    val bitmap = QinyArtwork.load(appContext, item.sourceKey, artworkSizePx)
-                    synchronized(artworkLock) {
-                        artworkCache[key] = bitmap
-                        while (artworkCache.size > ARTWORK_CACHE_SIZE) {
-                            val eldest = artworkCache.keys.firstOrNull() ?: break
-                            artworkCache.remove(eldest)
-                        }
-                    }
-                    bitmap
+                QinyTrackMetadataLoader.load(appContext, item, artworkSizePx)
+            }
+            synchronized(metadataCache) {
+                metadataCache[key] = loaded
+                while (metadataCache.size > METADATA_CACHE_SIZE) {
+                    val eldest = metadataCache.keys.firstOrNull() ?: break
+                    metadataCache.remove(eldest)
                 }
             }
-            if (closed || player.state.value.currentItem?.mediaId != key) return@launch
-            artworkBitmap = loaded
-            artworkReadyKey = key
+            if (closed || player.state.value.currentItem?.let(::trackKeyOf) != key) return@launch
+            loadedTagMetadata = loaded
+            loadedTagMediaKey = key
             publish(player.state.value)
         }
     }
 
-    /** 本次发布使用的封面：宿主显式封面 → 当前曲目内嵌封面 → 宿主应用图标兜底 */
-    private fun resolveArtwork(state: QinyPlayerState): Bitmap? {
-        val explicit = explicitMetadata
-        val key = state.currentItem?.mediaId
-        if (explicit?.artwork != null && (explicitMediaId == null || explicitMediaId == key)) return explicit.artwork
-        if (key != null && key == artworkReadyKey) artworkBitmap?.let { return it }
-        return fallbackArtwork
-    }
+    private fun trackKeyOf(item: QinyMediaItem): String = "${item.mediaId}\n${item.sourceKey}"
 
-    private fun publishSession(metadata: QinyMediaMetadata?, state: QinyPlayerState, artwork: Bitmap?) {
+    private fun publishSession(metadata: QinyMediaMetadata?, state: QinyPlayerState) {
+        val item = state.currentItem
         val metadataBuilder = MediaMetadataCompat.Builder()
+        item?.let { metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, it.mediaId) }
         metadata?.title?.let { metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_TITLE, it) }
         metadata?.artist?.let { metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_ARTIST, it) }
         metadata?.album?.let { metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_ALBUM, it) }
-        (metadata?.artwork ?: artwork)?.let { metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, it) }
+        metadata?.artwork?.let {
+            metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, it)
+            metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, it)
+        }
         val durationMs = metadata?.durationMs ?: state.durationUs?.let { it / 1000L }
         if (durationMs != null && durationMs > 0L) {
             metadataBuilder.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, durationMs)
         }
-        if (metadata != null) session.setMetadata(metadataBuilder.build())
+        if (metadata != null || item != null) session.setMetadata(metadataBuilder.build())
 
         val playbackState = PlaybackStateCompat.Builder()
             .setActions(transportActions())
@@ -329,11 +380,9 @@ class QinyMediaBridge(
             PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
             PlaybackStateCompat.ACTION_SEEK_TO
 
-    private fun buildNotification(state: QinyPlayerState, metadata: QinyMediaMetadata?, artwork: Bitmap?): Notification? {
-        if (!QinyMediaStateMapper.hasNotification(state)) return null
-        val item = state.currentItem
-        val title = metadata?.title ?: item?.title ?: item?.mediaId ?: config.channelName
-        val text = metadata?.artist ?: item?.artist ?: ""
+    private fun buildNotification(state: QinyPlayerState, metadata: QinyMediaMetadata?): Notification {
+        val title = metadata?.title ?: state.currentItem?.title ?: state.currentItem?.mediaId ?: config.channelName
+        val text = metadata?.artist.orEmpty()
         val actions = ArrayList<NotificationCompat.Action>(4)
         if (config.showNextPrevious) {
             actions += NotificationCompat.Action(
@@ -389,10 +438,64 @@ class QinyMediaBridge(
                     .setMediaSession(session.sessionToken)
                     .setShowActionsInCompactView(*compactIndices),
             )
+        if (!metadata?.album.isNullOrBlank()) builder.setSubText(metadata.album)
         config.contentIntent?.let { builder.setContentIntent(it) }
-        (metadata?.artwork ?: artwork)?.let { builder.setLargeIcon(it) }
+        metadata?.artwork?.let { builder.setLargeIcon(it) }
         actions.forEach { builder.addAction(it) }
         return builder.build()
+    }
+
+    // ---- 外部音量通道 ----
+
+    private fun collectExternalVolume() {
+        externalVolumeJob?.cancel()
+        externalVolumeJob = null
+        applyExternalVolumeNow()
+        val source = externalVolume ?: return
+        if (!started || closed) return
+        externalVolumeJob = scope.launch {
+            source.scale.collect { applyExternalVolumeNow() }
+        }
+    }
+
+    private fun applyExternalVolumeNow() {
+        if (closed) return
+        val source = externalVolume
+        val scale = source?.scale?.value
+        if (source == null || scale == null) {
+            if (remoteVolumeActive) applyLocalVolume()
+            return
+        }
+        val minStep = scale.minStep
+        val maxOffset = (scale.maxStep - minStep).coerceAtLeast(0)
+        val currentOffset = (scale.currentStep - minStep).coerceIn(0, maxOffset)
+        val provider = remoteVolumeProvider
+        if (!remoteVolumeActive || provider == null || provider.maxVolume != maxOffset) {
+            val replacement = object : VolumeProviderCompat(
+                VolumeProviderCompat.VOLUME_CONTROL_ABSOLUTE,
+                maxOffset,
+                currentOffset,
+            ) {
+                override fun onSetVolumeTo(volume: Int) {
+                    externalVolume?.setStep(volume.coerceIn(0, maxOffset) + minStep)
+                }
+
+                override fun onAdjustVolume(direction: Int) {
+                    externalVolume?.adjustVolume(direction)
+                }
+            }
+            remoteVolumeProvider = replacement
+            remoteVolumeActive = true
+            session.setPlaybackToRemote(replacement)
+        } else if (provider.currentVolume != currentOffset) {
+            provider.setCurrentVolume(currentOffset)
+        }
+    }
+
+    private fun applyLocalVolume() {
+        session.setPlaybackToLocal(AudioManager.STREAM_MUSIC)
+        remoteVolumeActive = false
+        remoteVolumeProvider = null
     }
 
     private fun actionIntent(action: String): PendingIntent =
@@ -436,7 +539,7 @@ class QinyMediaBridge(
 
     private companion object {
         const val MEDIA_SESSION_TAG = "QinyMediaSession"
-        const val ARTWORK_CACHE_SIZE = 8
+        const val METADATA_CACHE_SIZE = 8
         const val ACTION_LABEL_PLAY = "播放"
         const val ACTION_LABEL_PAUSE = "暂停"
         const val ACTION_LABEL_PREVIOUS = "上一首"

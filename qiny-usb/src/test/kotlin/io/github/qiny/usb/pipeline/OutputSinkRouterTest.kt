@@ -340,4 +340,26 @@ class OutputSinkRouterTest {
         assertEquals(1, shared.closeCount)
         assertEquals(1, exclusive.closeCount)
     }
+
+    @Test
+    fun `外部音量控制标记只在独占路由承接期间成立`() {
+        var ready = true
+        val router = OutputSinkRouter(
+            shared = shared,
+            exclusive = exclusive,
+            exclusiveReady = { ready },
+        )
+        assertFalse(router.isExternalVolumeControlActive())
+        router.configure(48_000, 2, PcmEncoding.INT24)
+        assertEquals(OutputRoute.USB_EXCLUSIVE, router.currentRoute)
+        assertTrue(router.isExternalVolumeControlActive())
+
+        // 独占离开后的 noisy 宽限窗口内仍是外部路由，但音量控制已回到本地（不可继续豁免音量）
+        ready = false
+        assertTrue(router.refreshRoute())
+        assertEquals(OutputRoute.SHARED, router.currentRoute)
+        assertTrue(router.isExternalRouteActive())
+        assertFalse(router.isExternalVolumeControlActive())
+        router.close()
+    }
 }

@@ -70,5 +70,12 @@ interface ReroutableOutputSink : PcmOutputSink {
      * 不应被当成耳机拔出而暂停。默认 false（普通共享输出仍按耳机拔出暂停处理）。
      */
     fun isExternalRouteActive(): Boolean = false
+
+    /**
+     * 当前是否由外部路由自己承担音量（如 USB 独占下的硬件音量或独占自持音量）。
+     * 返回 true 时，播放器外层的应用音量装饰器不再叠乘 `volumeProvider`，
+     * 避免与独占音量双重衰减或破坏硬件直通位完美；默认 false。
+     */
+    fun isExternalVolumeControlActive(): Boolean = false
 }
 

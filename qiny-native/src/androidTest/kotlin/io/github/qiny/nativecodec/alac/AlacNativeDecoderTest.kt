@@ -2,6 +2,7 @@ package io.github.qiny.nativecodec.alac
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.qiny.codec.alac.AlacSpecificConfig
 import io.github.qiny.core.codec.PcmEncoding
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
