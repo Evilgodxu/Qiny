@@ -4,6 +4,7 @@
 
 ### 发布
 - 首个正式发布：GitHub 仓库 <https://github.com/Evilgodxu/Qiny>，发布标签 `v0.0.1`，Release 附件包含 `qiny-core` / `qiny-codec` / `qiny-player` 的 JAR/AAR、sources jar、按 Maven 目录结构打包的 `qiny-maven-0.0.1.zip` 与示例 APK `qiny-sample-0.0.1-debug.apk`。
+- 许可证：以 **MIT License** 发布（版权人自有代码，可自由使用、修改、商用与闭源分发）。
 - 同步修复上游忆潮音乐（YiChaoMusic）同源 `flacStreamHeader` 位打包缺陷（`SystemDecoderSpecs.kt`）并在上游 `SystemDecoderSpecsTest` 增加逐位断言回归用例。
 
 ### 新增

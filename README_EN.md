@@ -78,4 +78,4 @@ Requirements: JDK 21, Android SDK Platform 37.2, NDK `30.0.16248370`, CMake `4.4
 
 ## License
 
-Licensed under **GNU AGPL-3.0** (derived from YiChaoMusic under AGPL-3.0). Does **not** bundle Fraunhofer FDK AAC or any third-party lossy codec sources. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).
+Licensed under the **MIT License** (Copyright (c) 2026 Evilgodxu). Qiny is an independent release of code owned by its author: you may use, modify, distribute and sell it freely — including in closed-source commercial apps — provided the copyright notice and this permission notice are retained. Does **not** bundle Fraunhofer FDK AAC or any third-party lossy codec sources; third-party test data notices are listed in [NOTICE.md](NOTICE.md). See [LICENSE](LICENSE).

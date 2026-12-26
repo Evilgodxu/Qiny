@@ -173,6 +173,4 @@ track.close()
 
 Qiny 的播放引擎骨架、容器解复用与自研无损 C++ 解码核抽取自 **忆潮音乐（EchoTide / YiChaoMusic）**，抽取基线提交为 `a5d24970`（抽离阶段未改动原项目；抽离后已同步在原项目修复 `flacStreamHeader` 位打包缺陷并补回归测试）。详细迁移映射与修复项见 [NOTICE.md](NOTICE.md) 和 [docs/DECOUPLING_AND_VERIFICATION.md](docs/DECOUPLING_AND_VERIFICATION.md)。
 
-本项目以 **GNU Affero General Public License v3.0（AGPL-3.0）** 开源（源自 AGPL-3.0 项目的衍生代码，完整文本见 [LICENSE](LICENSE)）。自研有损核与第三方 Fraunhofer FDK AAC 代码未纳入 Qiny，因此不需要原项目的 FDK 第 7 条附加许可条款。
-
-> **商业/闭源应用提示**：AGPL-3.0 要求分发（含网络服务交互特定条款）时向接收者提供相同许可证下的完整源码。若希望以闭源方式分发应用，建议先评估自身合规义务，或由原作者在有权处置版权的前提下提供单独的商业授权。
+本项目以 **MIT License** 开源（完整文本见 [LICENSE](LICENSE)）。Qiny 的代码版权归原作者 Evilgodxu / 江寒 所有：可自由使用、修改、分发与商业使用（包括闭源分发），只需保留版权声明与许可声明。自研有损核与第三方 Fraunhofer FDK AAC 代码未纳入 Qiny，因此不涉及原项目的 FDK 第 7 条附加许可条款；第三方测试数据的来源与许可见 [NOTICE.md](NOTICE.md)。

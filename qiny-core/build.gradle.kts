@@ -53,8 +53,8 @@ publishing {
                 }
                 licenses {
                     license {
-                        name = "AGPL-3.0"
-                        url = "https://www.gnu.org/licenses/agpl-3.0.txt"
+                        name = "MIT"
+                        url = "https://opensource.org/licenses/MIT"
                     }
                 }
             }

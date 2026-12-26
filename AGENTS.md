@@ -34,4 +34,4 @@
 - 测试方法名可用反引号中文，但在 `minSdk 26` 下不能含空格（空格用 `_`），否则 D8 报 `prior to DEX version 040` 错。
 - 测试音频用 `tools/generate_fixtures.py` 数学合成（需外部 ffmpeg 生成编码文件，产物入库后日常构建不依赖 ffmpeg）；禁止提交商业曲目及派生音频。
 - 外部本地样本缺失用 `Assume.assumeTrue` 显式跳过；仪器测试核对 XML `tests > 0` 且 `failures = errors = 0`。
-- 许可证为 `AGPL-3.0`（派生自忆潮音乐）；第三方代码与测试数据出处登记在 `NOTICE.md`。未经所有者明确要求不执行 `git commit`、推送或创建远程仓库；严禁提交 `local.properties` 中的签名密码。
+- 许可证为 `MIT`（版权归原作者 Evilgodxu / 江寒，代码派生自忆潮音乐）；第三方代码与测试数据出处登记在 `NOTICE.md`。未经所有者明确要求不执行 `git commit`、推送或创建远程仓库；严禁提交 `local.properties` 中的签名密码。
