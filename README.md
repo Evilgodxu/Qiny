@@ -45,6 +45,35 @@
 
 ## 快速接入
 
+### 0. 配置远程 Maven 仓库（在线版本号引入）
+
+Qiny 托管了公开远程 Maven 仓库（仓库源码/地址：<https://github.com/Evilgodxu/Qiny-maven>，与 Release 同版本制品，坐标 `io.github.qiny:qiny-*`）。在 `settings.gradle.kts` 添加一次仓库地址：
+
+```kotlin
+dependencyResolutionManagement {
+    repositories {
+        maven { url = uri("https://evilgodxu.github.io/Qiny-maven/") }
+        google()
+        mavenCentral() // Kotlin 协程、androidx.media 等外部传递依赖
+    }
+}
+```
+
+之后在 `gradle/libs.versions.toml` 里只需维护一个版本号：
+
+```toml
+[versions]
+qiny = "0.0.3"
+
+[libraries]
+qiny-player = { module = "io.github.qiny:qiny-player", version.ref = "qiny" }
+qiny-native = { module = "io.github.qiny:qiny-native", version.ref = "qiny" }
+qiny-media  = { module = "io.github.qiny:qiny-media",  version.ref = "qiny" }
+qiny-usb    = { module = "io.github.qiny:qiny-usb",    version.ref = "qiny" }
+```
+
+模块脚本里写 `implementation(libs.qiny.player)` 即可；升级时只改 `qiny = "..."`。备选镜像地址：`https://raw.githubusercontent.com/Evilgodxu/Qiny-maven/main`（部分网络较慢）。
+
 ### 1. 添加依赖
 
 **完整播放器（推荐）**：
@@ -74,7 +103,7 @@ dependencies {
 }
 ```
 
-上述坐标在发布到 Maven Central 后可直接使用。当前 `0.0.3` 可从 [GitHub Release v0.0.3](https://github.com/Evilgodxu/Qiny/releases/tag/v0.0.3) 下载 `qiny-maven-0.0.3.zip` 并解压到本地目录作为 Maven 仓库引入（同时声明 `mavenCentral()` 获取 Kotlin 协程等传递依赖），或执行 `./gradlew publishToMavenLocal` 后在消费方使用 `mavenLocal()`；也可直接 `implementation(project(":qiny-player"))` 复合构建引入。
+配置上面第 0 步的远程 Maven 仓库后，上述坐标（或版本目录别名）即可直接按版本号引入。离线场景也可从 [GitHub Release v0.0.3](https://github.com/Evilgodxu/Qiny/releases/tag/v0.0.3) 下载 `qiny-maven-0.0.3.zip` 并解压到本地目录作为 Maven 仓库引入（同时声明 `mavenCentral()` 获取 Kotlin 协程等传递依赖），或执行 `./gradlew publishToMavenLocal` 后在消费方使用 `mavenLocal()`；也可直接 `implementation(project(":qiny-player"))` 复合构建引入。尚未发布到 Maven Central。
 
 > **消费方 Kotlin 工具链要求**：Qiny 使用最新稳定版 Kotlin `2.5.0` 编译，类文件 Kotlin 元数据版本为 2.5。消费方请确保编译器为 Kotlin 2.5+（例如在消费方根 `build.gradle.kts` 的 `plugins` 中加入 `alias(libs.plugins.kotlin.jvm) version "2.5.0" apply false` 或 `id("org.jetbrains.kotlin.android") version "2.5.0" apply false`）。仅使用 AGP 内置 Kotlin 而不在构建 classpath 声明 KGP 时，部分 AGP 版本默认使用较低的内置编译器（如 2.2.0），会报元数据版本不兼容。
 

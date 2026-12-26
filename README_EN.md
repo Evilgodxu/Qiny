@@ -17,11 +17,37 @@ A reusable Android audio playback library: a lightweight pure-Kotlin playback en
 | `qiny-analysis` | **Optional** pure JVM JAR | `io.github.qiny:qiny-analysis:0.0.3` | BS.1770 loudness / ReplayGain / spectrogram; pluggable `TrackOpener`, `SpectrumTransform`, `LoudnessAnalyzer` |
 | `qiny-tag` | **Optional** pure JVM JAR | `io.github.qiny:qiny-tag:0.0.3` | Metadata read/write (MP3/ID3v2, FLAC, MP4/M4A, Ogg, APEv2, WAV, AIFF) with pluggable `TagFormatRegistry` |
 
-> Version `0.0.3` is the current release (repository: <https://github.com/Evilgodxu/Qiny>, tag `v0.0.3`). Release assets include every module's JAR/AAR and `-sources.jar`, a Maven-layout bundle `qiny-maven-0.0.3.zip`, and the all-ABI sample APK `qiny-sample-0.0.3-release.apk`. Qiny is **not published to Maven Central yet**; use the Release assets, `mavenLocal()`, an `includeBuild` composite build, or project dependencies.
+> Version `0.0.3` is the current release (repository: <https://github.com/Evilgodxu/Qiny>, tag `v0.0.3`). Release assets include every module's JAR/AAR and `-sources.jar`, a Maven-layout bundle `qiny-maven-0.0.3.zip`, and the all-ABI sample APK `qiny-sample-0.0.3-release.apk`. Qiny is **not published to Maven Central yet**; use the online Maven repository `https://evilgodxu.github.io/Qiny-maven/` (or its raw mirror `https://raw.githubusercontent.com/Evilgodxu/Qiny-maven/main`), the Release `qiny-maven` zip bundle, `mavenLocal()`, an `includeBuild` composite build, or project dependencies.
 >
 > Qiny is compiled with Kotlin `2.5.0` (metadata 2.5). Consumer builds need Kotlin compiler / KGP 2.5+ on the classpath.
 
 ## Quick start
+
+Online Maven repository (public, hosted at <https://github.com/Evilgodxu/Qiny-maven>) — add once in `settings.gradle.kts`:
+
+```kotlin
+dependencyResolutionManagement {
+    repositories {
+        maven { url = uri("https://evilgodxu.github.io/Qiny-maven/") }
+        google()
+        mavenCentral()
+    }
+}
+```
+
+Then manage just the version in `gradle/libs.versions.toml`:
+
+```toml
+[versions]
+qiny = "0.0.3"
+
+[libraries]
+qiny-player = { module = "io.github.qiny:qiny-player", version.ref = "qiny" }
+qiny-native = { module = "io.github.qiny:qiny-native", version.ref = "qiny" }
+qiny-media  = { module = "io.github.qiny:qiny-media",  version.ref = "qiny" }
+```
+
+Or declare versioned coordinates directly in `dependencies`:
 
 ```kotlin
 dependencies {
