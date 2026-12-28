@@ -151,7 +151,7 @@ UsbAudioOutput(
 | `currentRoute` | `OutputRoute`（`SHARED` / `USB_EXCLUSIVE`） | 当前实际输出路由 |
 | `outputSpec` | `AudioStreamSpec?` | USB 独占写出规格（非独占或未建流为 `null`） |
 | `currentSession()` | `UsbExclusiveDac?` | 当前接管会话；未接管为 `null` |
-| `releaseForFocusLoss()` / `reclaimAfterFocusLoss()` | `Unit` | 失焦让出 / 重获焦点收回（保留开关与授权） |
+| `releaseSuspendedClaim()` / `reclaimSuspendedClaim()` | `Unit` | 暂挂交还 / 起播收回独占设备（保留开关与授权） |
 | `yieldForUnsupportedTrack()` / `onStreamFailed()` | `Unit` | 本曲不兼容主动让出 / 链路失效上报归还 |
 
 ### 3.5 把独占音量接入机身音量键 / 系统音量面板（`QinyExternalVolume`）
@@ -323,3 +323,24 @@ MediaSession 中写入的字段：`METADATA_KEY_MEDIA_ID`、`TITLE`、`ARTIST`�
 | `QinyTrackMetadataLoader.load(...)` | 任意协程上下文调用，内部自动在 `Dispatchers.IO` 读写与解码 |
 | `QinyTags.read(FileTagSource(...))` | **必须在 IO/工作线程**（纯 JVM 阻塞式随机读） |
 | `QinyMediaBridge` 各方法 / `externalVolume` 赋值 | 主线程（`QinyMediaService` 内部已用主线程协程作用域驱动） |
+
+---
+
+## 7. 共享输出重采样与采样率校验（0.0.4）
+
+默认共享输出把源采样率直接交给 `AudioTrack`，由系统 AudioFlinger 重采样到主输出率。接入原生重采样器后，源采样率与主输出混音采样率不同时由应用先对齐到主输出率再以浮点轨输出（源位深原样进核、增益仍由内层施加）；源率等于主输出率或走蓝牙 / HDMI / USB 等独立通路时直通交给系统。
+
+```kotlin
+val player = QinyPlayer(
+    context = this,
+    QinyPlayerConfig(
+        decoderPlugins = listOf(LosslessDecoderFactory),
+        sharedResamplerFactory = NativePcmResamplerFactory, // io.github.qiny.nativecodec.resample；默认 null = 直通
+    ),
+)
+```
+
+- 重采样接口与工厂：`io.github.qiny.core.resample.PcmSampleResampler` / `PcmResamplerFactory` 在 `qiny-core`（纯 JVM，便于单测替换）；`qiny-native` 提供 `NativePcmResamplerFactory` 与原生 `PcmResampler`，旧包名 `io.github.qiny.nativecodec.resample.PcmSampleResampler` / `ResamplerFilter` 保留 `typealias` 兼容。
+- `QinyPlayerState.appResampling: Boolean`：默认共享输出当前是否正由应用重采样；`UsbAudioOutput` 的共享分支内置同一装饰器（直接用 `qiny-native` 的重采样器），其链路是否重采样可看 `UsbAudioChainSnapshot.output.resampled`。
+- 主输出采样率判定 `PrimaryOutputSampleRate`（`io.github.qiny.player.output`）：Android 13+ 以媒体属性对应的实际输出设备为准，读不到时回退全部已连接输出设备；独立通路设备在位时返回 `null` 直通。
+- 容器采样率校验 `io.github.qiny.core.container.PlausibleSampleRate`（7350–768000 Hz）：MP4 AAC 显式采样率与 ALAC cookie 采样率失真时拦截；ALAC cookie 不可信时回退样本入口采样率，仍不可信则按损坏容器拒绝。

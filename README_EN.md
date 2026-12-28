@@ -4,20 +4,20 @@ A reusable Android audio playback library: a lightweight pure-Kotlin playback en
 
 [中文文档](README.md) · [Architecture](docs/ARCHITECTURE.md) · [Changelog](CHANGELOG.md)
 
-## Modules (0.0.3)
+## Modules (0.0.4)
 
 | Module | Packaging | Coordinate | When to include |
 | --- | --- | --- | --- |
-| `qiny-core` | Pure JVM JAR | `io.github.qiny:qiny-core:0.0.3` | **Required base**: playback state machine, timeline, decoder plugin SPI (`AudioDecoderPlugin` / `DecoderRegistry`) |
-| `qiny-codec` | Android AAR (no `.so`) | `io.github.qiny:qiny-codec:0.0.3` | **Required with player**: 10 container demuxers, `ContainerTrackOpener` (explicit `decoderFactory` required), PCM utilities, pure-Kotlin PCM / AIFF-C decoders |
-| `qiny-player` | Android AAR (no `.so`) | `io.github.qiny:qiny-player:0.0.3` | **Required for playback**: `QinyPlayer`, AudioTrack output, focus / WakeLock / data sources, `PlatformDecoderFactory` (default: MediaCodec + pure-Kotlin PCM/AIFF-C), `QinyDecoders` |
-| `qiny-native` | **Optional** Android AAR (`libqiny_codec.so`, 4 ABIs) | `io.github.qiny:qiny-native:0.0.3` | Self-developed lossless decoders (FLAC/ALAC/APE/PCM/AIFF-C), resampler, offline `LosslessAudioDecoder`, `LosslessDecoderFactory` plugin |
-| `qiny-media` | **Optional** Android AAR | `io.github.qiny:qiny-media:0.0.3` | `MediaSession` + MediaStyle status-bar notification + media foreground service (`QinyMediaService` / `QinyMediaBridge`); no UI |
-| `qiny-usb` | **Optional** Android AAR (`libqiny_usb.so`, 4 ABIs) | `io.github.qiny:qiny-usb:0.0.3` | USB Audio exclusive isochronous output (UAC1/UAC2, bit-perfect verification, `UsbAudioOutput`); depends on `qiny-native` for resampling |
-| `qiny-analysis` | **Optional** pure JVM JAR | `io.github.qiny:qiny-analysis:0.0.3` | BS.1770 loudness / ReplayGain / spectrogram; pluggable `TrackOpener`, `SpectrumTransform`, `LoudnessAnalyzer` |
-| `qiny-tag` | **Optional** pure JVM JAR | `io.github.qiny:qiny-tag:0.0.3` | Metadata read/write (MP3/ID3v2, FLAC, MP4/M4A, Ogg, APEv2, WAV, AIFF) with pluggable `TagFormatRegistry` |
+| `qiny-core` | Pure JVM JAR | `io.github.qiny:qiny-core:0.0.4` | **Required base**: playback state machine, timeline, decoder plugin SPI (`AudioDecoderPlugin` / `DecoderRegistry`) |
+| `qiny-codec` | Android AAR (no `.so`) | `io.github.qiny:qiny-codec:0.0.4` | **Required with player**: 10 container demuxers, `ContainerTrackOpener` (explicit `decoderFactory` required), PCM utilities, pure-Kotlin PCM / AIFF-C decoders |
+| `qiny-player` | Android AAR (no `.so`) | `io.github.qiny:qiny-player:0.0.4` | **Required for playback**: `QinyPlayer`, AudioTrack output, WakeLock / data sources, `PlatformDecoderFactory` (default: MediaCodec + pure-Kotlin PCM/AIFF-C), `QinyDecoders` |
+| `qiny-native` | **Optional** Android AAR (`libqiny_codec.so`, 4 ABIs) | `io.github.qiny:qiny-native:0.0.4` | Self-developed lossless decoders (FLAC/ALAC/APE/PCM/AIFF-C), resampler, offline `LosslessAudioDecoder`, `LosslessDecoderFactory` plugin |
+| `qiny-media` | **Optional** Android AAR | `io.github.qiny:qiny-media:0.0.4` | `MediaSession` + MediaStyle status-bar notification + media foreground service (`QinyMediaService` / `QinyMediaBridge`); no UI |
+| `qiny-usb` | **Optional** Android AAR (`libqiny_usb.so`, 4 ABIs) | `io.github.qiny:qiny-usb:0.0.4` | USB Audio exclusive isochronous output (UAC1/UAC2, bit-perfect verification, `UsbAudioOutput`); depends on `qiny-native` for resampling |
+| `qiny-analysis` | **Optional** pure JVM JAR | `io.github.qiny:qiny-analysis:0.0.4` | BS.1770 loudness / ReplayGain / spectrogram; pluggable `TrackOpener`, `SpectrumTransform`, `LoudnessAnalyzer` |
+| `qiny-tag` | **Optional** pure JVM JAR | `io.github.qiny:qiny-tag:0.0.4` | Metadata read/write (MP3/ID3v2, FLAC, MP4/M4A, Ogg, APEv2, WAV, AIFF) with pluggable `TagFormatRegistry` |
 
-> Version `0.0.3` is the current release (repository: <https://github.com/Evilgodxu/Qiny>, tag `v0.0.3`). Release assets include every module's JAR/AAR and `-sources.jar`, a Maven-layout bundle `qiny-maven-0.0.3.zip`, and the all-ABI sample APK `qiny-sample-0.0.3-release.apk`. Qiny is **not published to Maven Central yet**; use the online Maven repository `https://evilgodxu.github.io/Qiny-maven/` (or its raw mirror `https://raw.githubusercontent.com/Evilgodxu/Qiny-maven/main`), the Release `qiny-maven` zip bundle, `mavenLocal()`, an `includeBuild` composite build, or project dependencies.
+> Version `0.0.4` is the current release (repository: <https://github.com/Evilgodxu/Qiny>, tag `v0.0.4`). Release assets include every module's JAR/AAR and `-sources.jar`, a Maven-layout bundle `qiny-maven-0.0.4.zip`, and the all-ABI sample APK `qiny-sample-0.0.4-release.apk`. Qiny is **not published to Maven Central yet**; use the online Maven repository `https://evilgodxu.github.io/Qiny-maven/` (or its raw mirror `https://raw.githubusercontent.com/Evilgodxu/Qiny-maven/main`), the Release `qiny-maven` zip bundle, `mavenLocal()`, an `includeBuild` composite build, or project dependencies.
 >
 > Qiny is compiled with Kotlin `2.5.0` (metadata 2.5). Consumer builds need Kotlin compiler / KGP 2.5+ on the classpath.
 
@@ -39,7 +39,7 @@ Then manage just the version in `gradle/libs.versions.toml`:
 
 ```toml
 [versions]
-qiny = "0.0.3"
+qiny = "0.0.4"
 
 [libraries]
 qiny-player = { module = "io.github.qiny:qiny-player", version.ref = "qiny" }
@@ -51,9 +51,9 @@ Or declare versioned coordinates directly in `dependencies`:
 
 ```kotlin
 dependencies {
-    implementation("io.github.qiny:qiny-player:0.0.3")   // platform decoders by default, no native .so
-    implementation("io.github.qiny:qiny-native:0.0.3")   // optional: self-developed lossless plugin
-    implementation("io.github.qiny:qiny-media:0.0.3")    // optional: media notification + foreground service
+    implementation("io.github.qiny:qiny-player:0.0.4")   // platform decoders by default, no native .so
+    implementation("io.github.qiny:qiny-native:0.0.4")   // optional: self-developed lossless plugin
+    implementation("io.github.qiny:qiny-media:0.0.4")    // optional: media notification + foreground service
 }
 ```
 

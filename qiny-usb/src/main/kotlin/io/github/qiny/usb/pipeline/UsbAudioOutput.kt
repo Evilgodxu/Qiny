@@ -8,10 +8,13 @@ import android.os.Looper
 import androidx.core.content.edit
 import io.github.qiny.core.codec.PcmEncoding
 import io.github.qiny.core.engine.ReroutableOutputSink
+import io.github.qiny.core.engine.SharedResamplingSink
 import io.github.qiny.player.QinyPlayer
 import io.github.qiny.player.output.AndroidPcmTrackOpener
 import io.github.qiny.player.output.AudioStreamSpec
+import io.github.qiny.nativecodec.resample.NativePcmResamplerFactory
 import io.github.qiny.player.output.AudioTrackPcmSink
+import io.github.qiny.player.output.PrimaryOutputSampleRate
 import io.github.qiny.usb.BitPerfectStatus
 import io.github.qiny.usb.ExclusiveVolume
 import io.github.qiny.usb.ExclusiveVolumePolicy
@@ -144,7 +147,7 @@ class UsbAudioOutput(
     @Volatile
     private var lastFailureMessage: String? = null
 
-    private val sharedSink = AudioTrackPcmSink(
+    private val sharedTrackSink = AudioTrackPcmSink(
         opener = AndroidPcmTrackOpener(
             audioAttributes = audioAttributes,
             audioSessionId = 0,
@@ -156,6 +159,13 @@ class UsbAudioOutput(
                 onOutputStreamChanged(spec)
             }
         },
+    )
+
+    /** 共享分支对齐主输出混音采样率（qiny-usb 已依赖 qiny-native，直接用自研重采样器）；独占分支不经此装饰 */
+    private val sharedSink = SharedResamplingSink(
+        inner = sharedTrackSink,
+        targetSampleRate = PrimaryOutputSampleRate(appContext),
+        resamplerFactory = NativePcmResamplerFactory,
     )
 
     private val exclusiveSink = UsbExclusivePcmSink(
@@ -207,8 +217,8 @@ class UsbAudioOutput(
             }
         },
         onExclusiveStopped = {
-            // 路由离开独占端并拆流后立刻归还设备（赶在平台输出建立之前）
-            usbOutput.releaseForFocusLoss()
+            // 路由离开独占端并拆流后立刻交还设备（赶在平台输出建立之前）
+            usbOutput.releaseSuspendedClaim()
         },
     )
 
@@ -363,11 +373,11 @@ class UsbAudioOutput(
         updateChainSnapshot()
     }
 
-    /** 失焦让出设备：归还接口但保留开关与授权，重获焦点可收回 */
-    fun releaseForFocusLoss() = usbOutput.releaseForFocusLoss()
+    /** 暂挂当前会话并交还设备：归还接口但保留开关与授权，下次起播可收回 */
+    fun releaseSuspendedClaim() = usbOutput.releaseSuspendedClaim()
 
-    /** 重获焦点后收回此前让出的设备 */
-    fun reclaimAfterFocusLoss() = usbOutput.reclaimAfterFocusLoss()
+    /** 收回此前暂挂交出的设备 */
+    fun reclaimSuspendedClaim() = usbOutput.reclaimSuspendedClaim()
 
     /** 本曲设备接不下（声道/位深不匹配等），让出设备让共享输出可用 */
     fun yieldForUnsupportedTrack() = usbOutput.yieldForUnsupportedTrack()
@@ -511,7 +521,7 @@ class UsbAudioOutput(
         val exclusiveRoute = route == OutputRoute.USB_EXCLUSIVE
         val decodedRate = audioInfo?.outputSampleRate?.takeIf { it > 0 }
 
-        val trackSpec = if (exclusiveRoute) exclusiveSink.outputSpec else sharedSink.outputSpec
+        val trackSpec = if (exclusiveRoute) exclusiveSink.outputSpec else sharedTrackSink.outputSpec
         val platformRate = readPlatformMixRate()
         val deviceSpec = trackSpec?.let { spec ->
             if (exclusiveRoute) spec else spec.copy(sampleRate = platformMixRateOr(trackSpec.sampleRate, platformRate))

@@ -13,6 +13,7 @@ import io.github.qiny.media.QinyMediaService
 import io.github.qiny.media.QinyNotificationConfig
 import io.github.qiny.media.QinyVolumeScale
 import io.github.qiny.nativecodec.LosslessDecoderFactory
+import io.github.qiny.nativecodec.resample.NativePcmResamplerFactory
 import io.github.qiny.player.QinyPlayer
 import io.github.qiny.player.QinyPlayerConfig
 import io.github.qiny.usb.UsbExclusiveState
@@ -116,6 +117,8 @@ class QinyDemoApp : Application() {
             QinyPlayerConfig(
                 sink = usbOutput.sink,
                 decoderPlugins = if (useNative) listOf(LosslessDecoderFactory) else emptyList(),
+                // 接入自研无损核时一并启用共享输出按主输出采样率对齐；仅平台解码链时不引原生重采样
+                sharedResamplerFactory = if (useNative) NativePcmResamplerFactory else null,
             ),
         )
         usbOutput.bind(created)

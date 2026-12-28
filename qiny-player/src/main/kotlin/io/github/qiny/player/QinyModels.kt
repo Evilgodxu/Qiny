@@ -46,7 +46,8 @@ data class QinyPlayerState(
         io.github.qiny.core.engine.TimelineRepeatMode.OFF,
     val shuffleEnabled: Boolean = false,
     val volume: Float = 1f,
-    val hasAudioFocus: Boolean = true,
+    /** 共享输出是否正由应用重采样对齐到主输出采样率（源率与主输出率不同且接入了解码重采样器） */
+    val appResampling: Boolean = false,
     val lastError: Throwable? = null,
 )
 
@@ -77,15 +78,17 @@ class QinyPlayerConfig(
     val audioSessionId: Int = 0,
     val preferLowLatency: Boolean = true,
     val fadeEnabled: Boolean = true,
-    val handleAudioFocus: Boolean = true,
-    val resumeOnFocusGain: Boolean = true,
-    val duckVolumeFactor: Float = 0.2f,
     val pauseOnBecomingNoisy: Boolean = true,
     val handleWakeLock: Boolean = true,
     val initialVolume: Float = 1f,
+    /**
+     * 共享输出重采样器工厂：源采样率与主输出混音采样率不同时，先用它搬到主输出率再交给 AudioTrack，
+     * 不再由 AudioFlinger 重采样。`qiny-native` 的 `NativePcmResamplerFactory` 可直接传入；
+     * 为 null（默认，不引入原生库时）保持直通交系统处理。
+     */
+    val sharedResamplerFactory: io.github.qiny.core.resample.PcmResamplerFactory? = null,
 ) {
     init {
         require(initialVolume.isFinite() && initialVolume >= 0f) { "初始音量非法：$initialVolume" }
-        require(duckVolumeFactor in 0f..1f) { "闪避音量系数须在 0..1：$duckVolumeFactor" }
     }
 }

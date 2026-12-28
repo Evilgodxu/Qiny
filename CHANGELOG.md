@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.0.4（2026-12-28）
+
+### 播放健壮性：坏帧跳过接入播放链路（同步忆潮 `6b55f0ea`）
+- `qiny-core` 的 `PlaybackPump` 改走 `InProcessDecoder.decodeSkippingCorrupt`：FLAC 坏帧（CRC-16 不符）由自研解码核重同步到下一个有效帧头，整帧皆坏时按上一帧块长补等长静音，时间轴不塌、前后好帧照常播放；不再因单个坏帧抛错中断整首播放。未提供容错的格式仍按解码失败抛出。
+- `qiny-native` 的 `FlacNativeDecoder` 每个实例只记一条 `FLAC 坏帧已跳过` 日志（`Log.w`），连续损坏区间不刷屏。
+- 新增 `PlaybackPumpTest` 回归用例，覆盖坏帧补静音后前后好帧照常写出、播放不中断。
+
+### 音频输出：共享模式退出音频焦点争抢（同步忆潮 `073dd494`）
+- `QinyPlayer` 共享输出不再申请音频焦点、不再响应焦点丢失/闪避：不与其它应用争抢，声音统一交系统混音器混合，其它应用起播或通知提示音不会打断本播放。
+- **破坏性 API 变更**：`QinyPlayerConfig` 移除 `handleAudioFocus` / `resumeOnFocusGain` / `duckVolumeFactor`；`QinyPlayerState` 移除 `hasAudioFocus`；`QinyPlayerListener` 移除 `onAudioFocusDenied()`。`pauseOnBecomingNoisy`（耳机拔出暂停）与 `handleWakeLock` 保留。
+- `UsbExclusiveOutput` / `UsbAudioOutput` 的 `releaseForFocusLoss()` / `reclaimAfterFocusLoss()` 更名为 `releaseSuspendedClaim()` / `reclaimSuspendedClaim()`（语义改为换路暂挂交还与下次起播收回，保留开关与授权）。
+
+### 音频质量：共享输出按主输出采样率由应用重采样（同步忆潮 `d8f78f94` / `3f4d95eb` / `222be88e`）
+- 新增纯 JVM `io.github.qiny.core.engine.SharedResamplingSink` 与 `SharedOutputSampleRate`：源采样率与主输出混音采样率不同时先用重采样核（`PcmResamplerFactory`）对齐到主输出率再以浮点 AudioTrack 输出，保留源位深进核、增益仍由内层施加；相同采样率、读不到目标率、比例表过大或关闭时完全透传；曲末排空余量与重采样尾巴再标记结束，冲刷同步复位。
+- `QinyPlayerConfig` 新增 `sharedResamplerFactory: PcmResamplerFactory? = null`：传入 `qiny-native` 的 `NativePcmResamplerFactory` 即在默认共享输出启用应用重采样（默认 null 直通，不引原生库时行为不变）；`QinyPlayerState.appResampling` 上报当前是否正由应用重采样。
+- `qiny-player` 新增 `PrimaryOutputSampleRate`：Android 13+ 以媒体属性对应的实际输出设备判定是否主输出，读不到时回退全部已连接设备；蓝牙 / HDMI / USB / 助听器 / 蓝牙 LE Audio 等独立通路设备在位时直通。
+- `UsbAudioOutput` 的共享分支内置同一重采样装饰器（直接用 `qiny-native` 的重采样器），独占分支不经装饰。
+- 接口与滤波器上移：`PcmSampleResampler` / `PcmResamplerFactory` / `ResamplerFilter` 移入 `qiny-core`（纯 JVM），`qiny-native` 旧包名保留 `typealias` 兼容；**修正 Kaiser 窗按抽头序号取值导致的相位错位**，44.1k→48k 23.6 kHz 镜像从约 -71 dB 压到 -150 dB 以下，补多相仿真回归断言。
+
+### 容器健壮性：拦截失真容器采样率进入输出（同步忆潮 `a1b66f9a`）
+- 新增 `io.github.qiny.core.container.PlausibleSampleRate`（合理区间 7350–768000 Hz）：`Mp4Codec.parseAudioSpecificConfig` 拒绝显式非法采样率；MP4/ALAC 的 cookie 采样率失真时回退样本入口采样率（仅信任常见档位），仍不可信按损坏容器拒绝；`AlacSpecificConfig.parse` 改用同一区间校验。
+- 补 `AlacSpecificConfigTest`、`Mp4ContainerTest` 回归用例（1 Hz 拒绝、>768 kHz 拒绝、768 kHz 边界通过、cookie 失真回退、双失真拒绝、AAC 非法采样率拒绝）。
+
+### 测试与验证
+- JVM 单测 **578 条全部通过**（0 failure / 0 error / 0 skipped），新增 `SharedResamplingSinkTest`（17）、`ResamplerFilterTest`（7）、`PrimaryOutputSampleRateTest`（4）、`PlaybackPumpTest` 坏帧用例及 MP4/ALAC 采样率用例。
+- `lintDebug` 全部 0 error / 0 warning；全 4 ABI Release 构建、签名 APK（仅 v2 签名）与 `publishToMavenLocal` 通过；`:qiny-native` / `:qiny-player` 仪器测试由 GitHub Actions `device-tests` 在 API 34 模拟器验证。
+
 ## 0.0.3（2026-12-26）
 
 ### 媒体通知与元数据（`:qiny-media`）：真实标签自动加载与封面修复

@@ -9,7 +9,7 @@ import java.nio.ByteBuffer
  * 音量缩放输出装饰器：在写出端每次写块时把应用音量乘到引擎给出的线性增益上。
  *
  * 相比使引擎输出参数失效再重算，这里只改写出块系数，立即对下一 PCM 块生效，
- * 且不会关闭输出参数闸门造成暂停/缓冲抖动。适合实现软件音量与焦点闪避（duck）。
+ * 且不会关闭输出参数闸门造成暂停/缓冲抖动。适合实现软件音量。
  */
 class VolumePcmSink(
     private val delegate: PcmOutputSink,

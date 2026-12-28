@@ -1,5 +1,7 @@
 package io.github.qiny.codec.alac
 
+import io.github.qiny.core.container.PlausibleSampleRate
+
 
 /**
  * ALAC 编解码参数，来自 magic cookie。
@@ -72,7 +74,7 @@ class AlacSpecificConfig(
                 channelCount in 1..MAX_CHANNELS &&
                 kb in MIN_KB..MAX_KB &&
                 maxFrameBytes > 0 &&
-                sampleRate > 0
+                PlausibleSampleRate.accepts(sampleRate)
             if (!valid) return null
 
             return AlacSpecificConfig(

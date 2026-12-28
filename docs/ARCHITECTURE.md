@@ -11,7 +11,7 @@
                             ▼
 ┌─────────────────────────────────────────────────────────────┐
 │ :qiny-player（Android AAR，io.github.qiny.player，无 .so）    │
-│   QinyPlayer 门面：队列镜像、循环/随机、音量与 duck            │
+│   QinyPlayer 门面：队列镜像、循环/随机、音量与共享输出重采样     │
 │   AudioTrackPcmSink / AudioTrackOutput / PcmGainPacker        │
 │   PlatformDecoderFactory：默认内置平台解码（MediaCodec +      │
 │     纯 Kotlin PCM / AIFF-C）                                  │
@@ -44,7 +44,7 @@
 - `:qiny-native`（可选）承载自研无损核：原生库 `libqiny_codec.so` 包含无损核（FLAC/ALAC/APE/PCM）、`PcmWriter`、`MsbBitReader` 和 `ResamplerCore`，以 C++23 编译，关闭异常与 RTTI，符号仅导出 JNI 入口（`export.map`）。`NativeCodec` 与 `NativeResampler` 位于 `io.github.qiny.nativecodec` 与 `io.github.qiny.nativecodec.resample`，JNI 符号前缀一一对应。`LosslessDecoderFactory` 以 `AudioDecoderPlugin`（name=`qiny.native-lossless`）身份接入 `QinyPlayer`，也可通过 `LosslessAudioDecoder` 离线使用。
 - `:qiny-player` 对上层提供 `QinyPlayer` 门面和 `StateFlow` 状态，同时保留所有 `SPI` 开放给自定义集成：
   - 自定义数据源：`QinyMediaItem.sourceKey` 默认走 `androidTrackSourceOpener`（HTTP Range、`content://` 随机读通道、本地文件）；若传入自定义 `trackOpener`，可完全接管。
-  - 自定义输出：默认 `AudioTrackPcmSink`（平台混音统一浮点输出 + `VolumeShaper` 淡入淡出），外包一层 `VolumePcmSink` 按块施加 `appVolume * duckFactor`，所以音量变化与焦点闪避无需使引擎缓存参数失效。
+  - 自定义输出：默认共享输出经 `SharedResamplingSink` 对齐主输出采样率后交给 `AudioTrackPcmSink`（平台混音统一浮点输出 + `VolumeShaper` 淡入淡出），最外包一层 `VolumePcmSink` 按块施加 `appVolume`，所以音量变化无需使引擎缓存参数失效。
   - 输出参数闸门：`TransitionPlanner` 缓存每个 `entryKey` 的 `OutputParameters`（默认 1f，可通过 `outputParametersLoader` 读取 ReplayGain 或自定义响度参数）。`PlaybackCore.outputGate()` 对未提交项返回 `NotPrepared`，泵在闸门闭合时只等参数落定而不出块，避免新曲首块套用上一首增益。
 
 ## 可选模块（不引入则零体积）
@@ -75,12 +75,9 @@
 
 1. 引擎内部所有解复用、解码和写出都在同一个专用线程串行执行，外部方法（`load`、`select`、`play`、`pause`、`seekTo`）通过 `Channel` 投递到引擎循环并挂起等待结果，不存在多线程同时操作解码器或 `AudioTrack` 的问题。
 2. `QinyPlayer` 对外方法可从任意线程调用：除 `release()` 外的命令通过 `Handler(Looper.getMainLooper())` 切到主线程再投递到引擎。镜像队列只在主线程读写，避免加锁复杂化。
-3. `release()` 采用 `synchronized(releaseMonitor)` 保护的幂等同步清理，调用返回时已完成解绑接收器、释放 WakeLock、放弃音频焦点、关闭引擎/输出与取消协程作用域。
+3. `release()` 采用 `synchronized(releaseMonitor)` 保护的幂等同步清理，调用返回时已完成解绑接收器、释放 WakeLock、关闭引擎/输出与取消协程作用域。
 
-## 音频焦点状态机
+## 音频输出与系统混音
 
-- 调用 `play()` 时若 `handleAudioFocus = true`，先请求 `AUDIOFOCUS_GAIN`；请求未获准则回调 `onAudioFocusDenied` 且不强行起播。
-- `AUDIOFOCUS_LOSS`：永久丢失，清除自动恢复标记并暂停。
-- `AUDIOFOCUS_LOSS_TRANSIENT`：临时丢失，记录此前是否在播放并暂停；后续 `AUDIOFOCUS_GAIN` 若 `resumeOnFocusGain = true` 则恢复播放。
-- `AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK`：不中断播放，将 `duckFactor` 设为 `duckVolumeFactor`（默认 0.2），下一块 PCM 立即生效；恢复焦点后还原为 1f。
-- `ACTION_AUDIO_BECOMING_NOISY`（如耳机拔出）：`pauseOnBecomingNoisy = true` 时自动暂停。
+- 共享输出不申请音频焦点、不响应焦点变化：不与其它应用争抢，声音统一交系统混音器混合，其它应用起播或暂停本应用的通知提示音都不会打断播放。
+- `ACTION_AUDIO_BECOMING_NOISY`（如耳机拔出）：`pauseOnBecomingNoisy = true` 时自动暂停；USB 独占设备拔出由换路逻辑自动退回共享输出续播，不当作耳机拔出。

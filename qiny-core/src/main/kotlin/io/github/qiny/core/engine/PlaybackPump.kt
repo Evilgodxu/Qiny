@@ -30,7 +30,8 @@ enum class PumpResult {
  * - 每次出块前都过 [PlaybackCore.outputGate]：闸门关闭时只等 [PlaybackCore.awaitOutput] 落定，
  *   绝不沿用上一项参数或满幅 1f 先出块；
  * - 条目播完时经 [PlaybackCore.advanceNaturally] 推进并重开下一条目；
- * - 定位经 [seekTo]：冲刷写出端、定位解复用器、重建解码器并重置裁剪，落点前多余的包读后丢弃。
+ * - 定位经 [seekTo]：冲刷写出端、定位解复用器、重建解码器并重置裁剪，落点前多余的包读后丢弃；
+ * - 每帧走 [InProcessDecoder.decodeSkippingCorrupt]，FLAC 坏帧由解码核重同步或补静音续播。
  */
 class PlaybackPump(
     private val core: PlaybackCore,
@@ -207,7 +208,9 @@ class PlaybackPump(
                 if (targetLane.packetBytes.size < length) targetLane.packetBytes = ByteArray(length)
                 payload.get(targetLane.packetBytes, 0, length)
                 val decoder = track.decoder
-                decoder.decode(targetLane.packetBytes, length)
+                // 单帧损坏交给解码器就地容错（重同步下一个帧头或按上一帧块长补静音），
+                // 不因一个坏帧中断整条播放；确实解不出的格式仍按解码失败抛出
+                decoder.decodeSkippingCorrupt(targetLane.packetBytes, length)
                 val byteCount = decoder.frameByteCount(encoding)
                 if (byteCount <= 0) return LaneStep.SKIP
                 val target = targetLane.pcmScratch.let { current ->

@@ -28,8 +28,8 @@ android {
         applicationId = "io.github.qiny.sample"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 3
-        versionName = "0.0.3"
+        versionCode = 4
+        versionName = "0.0.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // 演示版用发布构建打全 ABI：arm64-v8a / armeabi-v7a / x86 / x86_64

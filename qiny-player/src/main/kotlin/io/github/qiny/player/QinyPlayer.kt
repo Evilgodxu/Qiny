@@ -20,6 +20,7 @@ import io.github.qiny.core.engine.OpenedTrackSnapshot
 import io.github.qiny.core.engine.PlayWhenReadyReason
 import io.github.qiny.core.engine.PlaybackCore
 import io.github.qiny.core.engine.ReroutableOutputSink
+import io.github.qiny.core.engine.SharedResamplingSink
 import io.github.qiny.core.engine.QueueOperations
 import io.github.qiny.core.engine.TimelineEntry
 import io.github.qiny.core.engine.TimelineRepeatMode
@@ -29,6 +30,7 @@ import io.github.qiny.player.codec.QinyDecoders
 import io.github.qiny.player.output.AudioStreamSpec
 import io.github.qiny.player.output.AudioTrackPcmSink
 import io.github.qiny.player.output.PcmTrackSpec
+import io.github.qiny.player.output.PrimaryOutputSampleRate
 import io.github.qiny.player.output.ReroutableVolumePcmSink
 import io.github.qiny.player.output.VolumePcmSink
 import io.github.qiny.player.output.AndroidPcmTrackOpener
@@ -51,14 +53,14 @@ interface QinyPlayerListener {
     fun onStateChanged(state: QinyPlayerState) {}
     fun onAudioInfoChanged(info: QinyAudioInfo?) {}
     fun onError(error: Throwable) {}
-    fun onAudioFocusDenied() {}
 }
 
 /**
  * Qiny（轻音）通用播放器门面。
  *
  * 装配自研纯 Kotlin 播放引擎、自研无损解码器（FLAC/ALAC/APE/PCM/AIFF-C）、系统 MediaCodec 有损回退
- * 与 `AudioTrack` 输出，并补齐 Android 应用常用的音频焦点、闪避、耳机拔出暂停与 CPU WakeLock。
+ * 与 `AudioTrack` 输出，并补齐 Android 应用常用的耳机拔出暂停与 CPU WakeLock。
+ * 共享输出不申请音频焦点：不与其它应用争抢，声音统一交系统混音器混合。
  *
  * - 所有公开方法可从任意线程调用，内部统一调度到主线程与引擎专用线程串行执行；
  * - 状态通过 [state] 与 [audioInfo] 两个不可变 StateFlow 暴露，另提供 [addListener] 事件回调；
@@ -76,7 +78,6 @@ class QinyPlayer(
     private val wakeTarget = AtomicReference<(() -> Unit)?>(null)
     private val releaseMonitor = Any()
 
-    private val audioManager = appContext.getSystemService(AudioManager::class.java)
     private val wakeLock = if (config.handleWakeLock) {
         appContext.getSystemService(PowerManager::class.java)
             ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Qiny:Player")
@@ -91,13 +92,6 @@ class QinyPlayer(
     @Volatile
     private var appVolume = config.initialVolume.coerceAtLeast(0f)
 
-    @Volatile
-    private var duckFactor = 1f
-
-    @Volatile
-    private var focusHeld = true
-
-    private var resumeAfterFocusLoss = false
     private var wakeLockHeld = false
 
     // 镜像队列仅由主线程读写（公开方法统一 post/run 到主线程）
@@ -115,12 +109,22 @@ class QinyPlayer(
         onWritable = { wakeTarget.get()?.invoke() },
     )
 
-    private val volumeProvider: () -> Float = { appVolume * duckFactor }
+    /** 默认共享输出：接入重采样器工厂时先对齐主输出混音采样率，再由 AudioTrack 输出 */
+    private val sharedOutputSink: io.github.qiny.core.engine.PcmOutputSink = config.sharedResamplerFactory?.let { factory ->
+        SharedResamplingSink(
+            inner = audioTrackSink,
+            targetSampleRate = PrimaryOutputSampleRate(appContext),
+            resamplerFactory = factory,
+            onResamplingChanged = { active -> runOnMain { _state.update { it.copy(appResampling = active) } } },
+        )
+    } ?: audioTrackSink
+
+    private val volumeProvider: () -> Float = { appVolume }
 
     /** 自定义 sink 可换路时保留 ReroutableOutputSink 能力，供 refreshOutputRoute / takeoverExclusive 使用 */
     private val volumeSink: io.github.qiny.core.engine.PcmOutputSink = when (val custom = config.sink) {
         is ReroutableOutputSink -> ReroutableVolumePcmSink(custom, volumeProvider)
-        null -> VolumePcmSink(audioTrackSink, volumeProvider)
+        null -> VolumePcmSink(sharedOutputSink, volumeProvider)
         else -> VolumePcmSink(custom, volumeProvider)
     }
 
@@ -164,12 +168,6 @@ class QinyPlayer(
     }
 
     private var noisyReceiverRegistered = false
-
-    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
-        runOnMain { handleFocusChange(change) }
-    }
-
-    private var focusRequest: android.media.AudioFocusRequest? = null
 
     private val positionTicker = object : Runnable {
         override fun run() {
@@ -324,14 +322,6 @@ class QinyPlayer(
 
     fun play() = runOnMain {
         if (released) return@runOnMain
-        if (config.handleAudioFocus && !requestAudioFocus()) {
-            _state.update { it.copy(hasAudioFocus = false) }
-            notifyState()
-            listeners.forEach { it.onAudioFocusDenied() }
-            return@runOnMain
-        }
-        focusHeld = true
-        _state.update { it.copy(hasAudioFocus = true) }
         mainScope.launch {
             engine.play()
             publishEngineSnapshot()
@@ -458,7 +448,6 @@ class QinyPlayer(
         }
         mainHandler.removeCallbacks(positionTicker)
         updateWakeLock(false)
-        abandonAudioFocus()
         if (noisyReceiverRegistered) {
             ignoreFailure { appContext.unregisterReceiver(noisyReceiver) }
             noisyReceiverRegistered = false
@@ -469,58 +458,6 @@ class QinyPlayer(
     }
 
     // ---- 内部实现 ----
-
-    private fun handleFocusChange(change: Int) {
-        if (released || !config.handleAudioFocus) return
-        when (change) {
-            AudioManager.AUDIOFOCUS_GAIN -> {
-                focusHeld = true
-                duckFactor = 1f
-                _state.update { it.copy(hasAudioFocus = true) }
-                val shouldResume = config.resumeOnFocusGain && resumeAfterFocusLoss
-                resumeAfterFocusLoss = false
-                if (shouldResume) play()
-            }
-
-            AudioManager.AUDIOFOCUS_LOSS -> {
-                focusHeld = false
-                resumeAfterFocusLoss = false
-                duckFactor = 1f
-                _state.update { it.copy(hasAudioFocus = false) }
-                pause()
-            }
-
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                focusHeld = false
-                resumeAfterFocusLoss = engine.isPlayWhenReady || resumeAfterFocusLoss
-                duckFactor = 1f
-                _state.update { it.copy(hasAudioFocus = false) }
-                pause()
-            }
-
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                if (!focusHeld) return
-                duckFactor = config.duckVolumeFactor
-            }
-        }
-    }
-
-    @SuppressLint("NewApi")
-    private fun requestAudioFocus(): Boolean {
-        val manager = audioManager ?: return true
-        val request = focusRequest ?: android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(config.audioAttributes)
-            .setOnAudioFocusChangeListener(focusChangeListener, mainHandler)
-            .build()
-            .also { focusRequest = it }
-        return manager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-    }
-
-    private fun abandonAudioFocus() {
-        val manager = audioManager ?: return
-        focusRequest?.let { request -> ignoreFailure { manager.abandonAudioFocusRequest(request) } }
-        focusRequest = null
-    }
 
     private fun onTrackOpenedOnEngineThread(snapshot: OpenedTrackSnapshot?) {
         runOnMain {

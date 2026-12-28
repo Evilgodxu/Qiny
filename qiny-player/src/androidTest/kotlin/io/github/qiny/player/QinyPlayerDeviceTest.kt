@@ -40,11 +40,10 @@ class QinyPlayerDeviceTest {
     }
 
     @Test
-    fun `FLAC_到_ALAC_到_MP3_队列播放控制与焦点全链路`() = runBlocking {
+    fun `FLAC_到_ALAC_到_MP3_队列播放控制全链路`() = runBlocking {
         val player = QinyPlayer(
             instrumentation.targetContext,
             QinyPlayerConfig(
-                handleAudioFocus = true,
                 fadeEnabled = false,
                 handleWakeLock = true,
                 decoderPlugins = listOf(io.github.qiny.nativecodec.LosslessDecoderFactory),
@@ -128,7 +127,7 @@ class QinyPlayerDeviceTest {
     fun `单曲自然播完经输出排空后进入_ENDED`() = runBlocking {
         val player = QinyPlayer(
             instrumentation.targetContext,
-            QinyPlayerConfig(handleAudioFocus = false, fadeEnabled = false, handleWakeLock = false),
+            QinyPlayerConfig(fadeEnabled = false, handleWakeLock = false),
         )
         try {
             val single = item("chime_16.wav")

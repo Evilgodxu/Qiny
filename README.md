@@ -13,7 +13,7 @@
 - **自研无损解码核（可选模块 `qiny-native`，C++23，无第三方 FDK）**：`FLAC`、`ALAC`、`APE`、线性 `PCM`（WAV 8/16/24/32-bit、Float32/64、大小端）、`AIFF` 及 `AIFF-C`（µ-law / A-law / IMA4）；作为 `LosslessDecoderFactory` 插件按需接入，也可脱离播放器单独离线解码。
 - **10 类容器解复用（纯 Kotlin）**：FLAC、WAV、AIFF、APE、MP4/M4A（含分片 MP4）、Ogg（FLAC/Opus/Vorbis）、Matroska（MKV）、MP3、ADTS AAC、AMR。
 - **轻量通用播放引擎**：命令串行化循环、不可变时间线（`OFF` / `ALL` / `ONE` 循环）、提前输出参数闸门（每轨独立线性增益 / ReplayGain 扩展位）、首尾编码延迟/填充裁剪、淡入淡出、队列增删改与不打断当前曲目的随机排序。
-- **Android 开箱即用能力**：`AudioTrack` 浮点输出、音频焦点（丢失暂停/恢复、瞬态 duck 闪避）、拔出耳机/蓝牙断开自动暂停、CPU `WakeLock`（可关）、`content://` / `file://` / 本地路径 / `HTTP Range` 在线流数据源。
+- **Android 开箱即用能力**：`AudioTrack` 浮点输出、共享输出不与其它应用争抢音频焦点（声音交系统混音器混合）、拔出耳机/蓝牙断开自动暂停、CPU `WakeLock`（可关）、`content://` / `file://` / 本地路径 / `HTTP Range` 在线流数据源。
 - **ABI 跟随宿主配置 + 低门槛系统要求**：原生模块默认构建 `armeabi-v7a` / `arm64-v8a` / `x86` / `x86_64` 四个 ABI 并打进 AAR；宿主 App 用自己的 `ndk.abiFilters` 或 `splits.abi` 决定最终打进 APK 的 ABI（APK 里只保留宿主选中的 ABI）。从源码/复合构建时也可用 `-Pqiny.abis=arm64-v8a,x86_64` 或宿主根 `gradle.properties` 的 `qiny.abis=...` 直接裁剪本库构建产物。`minSdk = 26`（Android 8.0）。
 - **不绑定宿主业务**：不依赖任何曲库模型、`DataStore`、UI 框架、崩溃日志组件或特定输出路由，核心引擎模块为**纯 JVM Kotlin**，可跑纯 JVM 单测。
 - **原生友好 R8**：自带 `consumer-rules.pro` 保护 JNI 入口，消费方开启 R8 全模式/混淆可直接构建运行。
@@ -29,19 +29,19 @@
 
 | 模块 | 类型 | Maven 坐标 | 适用场景 |
 | --- | --- | --- | --- |
-| `:qiny-core` | 纯 Kotlin/JVM JAR | `io.github.qiny:qiny-core:0.0.3` | 纯播放状态机、时间线、自定义解码/输出管线的嵌入式集成 |
-| `:qiny-codec` | Android AAR（无原生库） | `io.github.qiny:qiny-codec:0.0.3` | 10 类容器解复用、PCM 转换工具、纯 Kotlin PCM / AIFF-C 进程内解码器 |
-| `:qiny-player` | Android AAR（无原生库） | `io.github.qiny:qiny-player:0.0.3` | 一键接入完整播放器（默认平台解码；传递依赖 core 与 codec） |
-| `:qiny-native` | **可选** Android AAR（含 `libqiny_codec.so`） | `io.github.qiny:qiny-native:0.0.3` | 需要自研无损解码（FLAC/ALAC/APE/PCM/AIFF-C）、离线 `LosslessAudioDecoder`、原生重采样或设备不支持某些格式时引入 |
-| `:qiny-media` | **可选** Android AAR（无原生库） | `io.github.qiny:qiny-media:0.0.3` | 需要状态栏媒体通知、锁屏/蓝牙/车机控制（MediaSession + 前台服务）时引入 |
-| `:qiny-usb` | **可选** Android AAR（含 `libqiny_usb.so`） | `io.github.qiny:qiny-usb:0.0.3` | 需要 USB 独占等时输出（UAC1/UAC2）时引入（依赖 `qiny-native` 取重采样器） |
-| `:qiny-analysis` | **可选** 纯 JVM JAR | `io.github.qiny:qiny-analysis:0.0.3` | 需要响度 / ReplayGain / 频谱图分析时引入 |
-| `:qiny-tag` | **可选** 纯 JVM JAR | `io.github.qiny:qiny-tag:0.0.3` | 需要读写音频文件内嵌元数据时引入 |
+| `:qiny-core` | 纯 Kotlin/JVM JAR | `io.github.qiny:qiny-core:0.0.4` | 纯播放状态机、时间线、自定义解码/输出管线的嵌入式集成 |
+| `:qiny-codec` | Android AAR（无原生库） | `io.github.qiny:qiny-codec:0.0.4` | 10 类容器解复用、PCM 转换工具、纯 Kotlin PCM / AIFF-C 进程内解码器 |
+| `:qiny-player` | Android AAR（无原生库） | `io.github.qiny:qiny-player:0.0.4` | 一键接入完整播放器（默认平台解码；传递依赖 core 与 codec） |
+| `:qiny-native` | **可选** Android AAR（含 `libqiny_codec.so`） | `io.github.qiny:qiny-native:0.0.4` | 需要自研无损解码（FLAC/ALAC/APE/PCM/AIFF-C）、离线 `LosslessAudioDecoder`、原生重采样或设备不支持某些格式时引入 |
+| `:qiny-media` | **可选** Android AAR（无原生库） | `io.github.qiny:qiny-media:0.0.4` | 需要状态栏媒体通知、锁屏/蓝牙/车机控制（MediaSession + 前台服务）时引入 |
+| `:qiny-usb` | **可选** Android AAR（含 `libqiny_usb.so`） | `io.github.qiny:qiny-usb:0.0.4` | 需要 USB 独占等时输出（UAC1/UAC2）时引入（依赖 `qiny-native` 取重采样器） |
+| `:qiny-analysis` | **可选** 纯 JVM JAR | `io.github.qiny:qiny-analysis:0.0.4` | 需要响度 / ReplayGain / 频谱图分析时引入 |
+| `:qiny-tag` | **可选** 纯 JVM JAR | `io.github.qiny:qiny-tag:0.0.4` | 需要读写音频文件内嵌元数据时引入 |
 | `:app` | 示例 APK（「轻音 Qiny Demo」） | — | Compose 演示：内置样例、SAF 本地选曲、自动播放；自研无损/平台解码器切换、状态栏媒体通知、USB 独占开关、元数据读写、响度/ReplayGain/频谱分析；发布构建打全 4 ABI |
 
 > **必选与可选**：`qiny-core` 是必选底座；只做播放引 `qiny-player`（传递带入 `qiny-codec`，**默认不带任何 `.so`**，平台解码器开箱即用）即可。`:qiny-native` / `:qiny-media` / `:qiny-usb` / `:qiny-analysis` / `:qiny-tag` 都是独立可选模块，不声明依赖就不会进入 APK。想用自研无损解码、或设备系统缺某格式解码器（比如 APE），再引 `qiny-native` 并把 `LosslessDecoderFactory` 作为插件传入。
 
-> **发布状态说明**：`0.0.3` 为当前正式发布版本（仓库：<https://github.com/Evilgodxu/Qiny>，Release 标签 `v0.0.3`），提供全部 8 个模块（3 个必选 + 5 个可选）的制品（JAR/AAR、`-sources.jar`）、按 Maven 目录结构打包的 `qiny-maven-0.0.3.zip` 及全 4 ABI 示例 APK `qiny-sample-0.0.3-release.apk`；`0.0.1` 为首个正式发布版本。**尚未发布到 Maven Central**（需要 GPG 签名与 Sonatype Central Portal 凭据）；接入方可直接下载 Release 附件（AAR/JAR 放入 `libs/` 并配 `flatDir` 或解压本地 Maven 仓库）、使用 `mavenLocal()`、`includeBuild` 复合构建或直接 project 依赖，发布到 Maven Central 或 GitHub Packages 的步骤见下文「发布」。
+> **发布状态说明**：`0.0.4` 为当前正式发布版本（仓库：<https://github.com/Evilgodxu/Qiny>，Release 标签 `v0.0.4`），提供全部 8 个模块（3 个必选 + 5 个可选）的制品（JAR/AAR、`-sources.jar`）、按 Maven 目录结构打包的 `qiny-maven-0.0.4.zip` 及全 4 ABI 示例 APK `qiny-sample-0.0.4-release.apk`；`0.0.1` 为首个正式发布版本。**尚未发布到 Maven Central**（需要 GPG 签名与 Sonatype Central Portal 凭据）；接入方可直接下载 Release 附件（AAR/JAR 放入 `libs/` 并配 `flatDir` 或解压本地 Maven 仓库）、使用 `mavenLocal()`、`includeBuild` 复合构建或直接 project 依赖，发布到 Maven Central 或 GitHub Packages 的步骤见下文「发布」。
 
 ## 快速接入
 
@@ -63,7 +63,7 @@ dependencyResolutionManagement {
 
 ```toml
 [versions]
-qiny = "0.0.3"
+qiny = "0.0.4"
 
 [libraries]
 qiny-player = { module = "io.github.qiny:qiny-player", version.ref = "qiny" }
@@ -80,7 +80,7 @@ qiny-usb    = { module = "io.github.qiny:qiny-usb",    version.ref = "qiny" }
 
 ```kotlin
 dependencies {
-    implementation("io.github.qiny:qiny-player:0.0.3")
+    implementation("io.github.qiny:qiny-player:0.0.4")
 }
 ```
 
@@ -88,7 +88,7 @@ dependencies {
 
 ```kotlin
 dependencies {
-    implementation("io.github.qiny:qiny-native:0.0.3")   // 自研无损解码 + 容器解复用 + 重采样
+    implementation("io.github.qiny:qiny-native:0.0.4")   // 自研无损解码 + 容器解复用 + 重采样
 }
 ```
 
@@ -96,14 +96,14 @@ dependencies {
 
 ```kotlin
 dependencies {
-    implementation("io.github.qiny:qiny-media:0.0.3")    // 状态栏通知 + 锁屏/蓝牙控制 + 前台服务
-    implementation("io.github.qiny:qiny-usb:0.0.3")      // USB 独占等时输出
-    implementation("io.github.qiny:qiny-analysis:0.0.3") // 响度/ReplayGain + 频谱图（纯 JVM）
-    implementation("io.github.qiny:qiny-tag:0.0.3")      // 元数据读写（纯 JVM）
+    implementation("io.github.qiny:qiny-media:0.0.4")    // 状态栏通知 + 锁屏/蓝牙控制 + 前台服务
+    implementation("io.github.qiny:qiny-usb:0.0.4")      // USB 独占等时输出
+    implementation("io.github.qiny:qiny-analysis:0.0.4") // 响度/ReplayGain + 频谱图（纯 JVM）
+    implementation("io.github.qiny:qiny-tag:0.0.4")      // 元数据读写（纯 JVM）
 }
 ```
 
-配置上面第 0 步的远程 Maven 仓库后，上述坐标（或版本目录别名）即可直接按版本号引入。离线场景也可从 [GitHub Release v0.0.3](https://github.com/Evilgodxu/Qiny/releases/tag/v0.0.3) 下载 `qiny-maven-0.0.3.zip` 并解压到本地目录作为 Maven 仓库引入（同时声明 `mavenCentral()` 获取 Kotlin 协程等传递依赖），或执行 `./gradlew publishToMavenLocal` 后在消费方使用 `mavenLocal()`；也可直接 `implementation(project(":qiny-player"))` 复合构建引入。尚未发布到 Maven Central。
+配置上面第 0 步的远程 Maven 仓库后，上述坐标（或版本目录别名）即可直接按版本号引入。离线场景也可从 [GitHub Release v0.0.4](https://github.com/Evilgodxu/Qiny/releases/tag/v0.0.4) 下载 `qiny-maven-0.0.4.zip` 并解压到本地目录作为 Maven 仓库引入（同时声明 `mavenCentral()` 获取 Kotlin 协程等传递依赖），或执行 `./gradlew publishToMavenLocal` 后在消费方使用 `mavenLocal()`；也可直接 `implementation(project(":qiny-player"))` 复合构建引入。尚未发布到 Maven Central。
 
 > **消费方 Kotlin 工具链要求**：Qiny 使用最新稳定版 Kotlin `2.5.0` 编译，类文件 Kotlin 元数据版本为 2.5。消费方请确保编译器为 Kotlin 2.5+（例如在消费方根 `build.gradle.kts` 的 `plugins` 中加入 `alias(libs.plugins.kotlin.jvm) version "2.5.0" apply false` 或 `id("org.jetbrains.kotlin.android") version "2.5.0" apply false`）。仅使用 AGP 内置 Kotlin 而不在构建 classpath 声明 KGP 时，部分 AGP 版本默认使用较低的内置编译器（如 2.2.0），会报元数据版本不兼容。
 
@@ -117,7 +117,7 @@ import io.github.qiny.player.QinyPlayer
 import io.github.qiny.player.QinyPlayerConfig
 
 // 建议在 Activity / ViewModel / Service 中持有并在 onDestroy / onCleared 中 release()
-val player = QinyPlayer(context, QinyPlayerConfig(handleAudioFocus = true))
+val player = QinyPlayer(context, QinyPlayerConfig())
 
 val queue = listOf(
     QinyMediaItem("track-1", "/sdcard/Music/song.flac", title = "第一首"),
@@ -126,7 +126,7 @@ val queue = listOf(
 )
 
 player.setQueue(queue, startIndex = 0, startPositionUs = 0L, playWhenReady = true)
-player.play()          // play 默认会请求音频焦点，焦点被拒时不强行抢播
+player.play()          // 共享输出不申请音频焦点，声音交系统混音器混合
 player.pause()
 player.seekTo(30_000_000L) // 单位：微秒
 player.skipNext()
@@ -312,7 +312,7 @@ val spectrogram = analyzer.spectrogram(TimelineEntry("id", path)) { progress -> 
 
 ## 构建、测试与发布
 
-环境要求：JDK 21、Android SDK（`compileSdk 37.2` / `platforms;android-37.2`）、NDK `30.0.36248370`、CMake `4.4.5`。
+环境要求：JDK 21、Android SDK（`compileSdk 37.2` / `platforms;android-37.2`）、NDK `30.0.46248370`、CMake `4.4.5`。
 
 ```bash
 # JVM 单元测试（含纯 JVM core / analysis / tag 与 Android 模块 JVM 测试）
